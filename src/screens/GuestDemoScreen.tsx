@@ -48,12 +48,12 @@ export default function GuestDemoScreen() {
 
       {view === 'Discover' && <>
         <div className="section-heading"><div><p className="eyebrow">Good swaps start here</p><h2>People who can teach what you want to learn</h2></div><span className="hint">3 students nearby</span></div>
-        <div className="card-grid">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
           {people.map((person) => {
             const proposed = sent.includes(person.name)
             return <article className="panel" key={person.name} style={{ padding: 22 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}><span style={{ width: 46, height: 46, borderRadius: '50%', background: person.color, display: 'grid', placeItems: 'center', fontWeight: 700 }}>{person.initials}</span><div><h3 style={{ margin: 0 }}>{person.name}</h3><small className="hint">{person.campus}</small></div></div>
-              <div className="swap-pair"><div><small className="eyebrow">Can teach</small><p><strong>{person.offer}</strong></p></div><span className="swap-arrow">↔</span><div><small className="eyebrow">Wants to learn</small><p><strong>{person.wants}</strong></p></div></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '14px 0' }}><div><small className="eyebrow">Can teach</small><p><strong>{person.offer}</strong></p></div><span className="swap-arrow">↔</span><div><small className="eyebrow">Wants to learn</small><p><strong>{person.wants}</strong></p></div></div>
               <div className="tag-row">{person.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
               <button className="button button-dark button-wide" style={{ marginTop: 18 }} onClick={() => setSent(proposed ? sent : [...sent, person.name])}>{proposed ? 'Swap proposed ✓' : 'Propose a swap →'}</button>
             </article>
