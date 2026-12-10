@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ErrorBox, Notice } from '../components/ui'
+import { ErrorBox, Notice, useTitle } from '../components/ui'
 import { saveMyProfile } from '../lib/data'
 import { useSession } from '../lib/session'
 import type { DeliveryMode } from '../lib/types'
-import { DELIVERY_LABELS } from '../lib/types'
+import { DELIVERY_LABELS, LIMITS } from '../lib/types'
 
 export default function ProfileScreen({ onboarding = false }: { onboarding?: boolean }) {
+  useTitle(onboarding ? 'Set up your profile' : 'Your profile')
   const { profile, setProfile } = useSession()
   const navigate = useNavigate()
   const [displayName, setDisplayName] = useState(profile?.displayName ?? '')
@@ -15,7 +16,6 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
   const [remotePreference, setRemotePreference] = useState<DeliveryMode>(
     profile?.remotePreference ?? 'either',
   )
-  const [interests, setInterests] = useState((profile?.interests ?? []).join(', '))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
@@ -24,7 +24,7 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
     e.preventDefault()
     const name = displayName.trim()
     if (!name) return setError('Add a display name.')
-    if (name.length > 40) return setError('Keep your display name under 40 characters.')
+    if (name.length > LIMITS.displayName) return setError(`Keep your display name under ${LIMITS.displayName} characters.`)
     setBusy(true)
     setError(null)
     setSaved(false)
@@ -34,10 +34,6 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
         bio,
         campusLabel: campusLabel || null,
         remotePreference,
-        interests: interests
-          .split(',')
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean),
       })
       setProfile(p)
       setSaved(true)
@@ -70,7 +66,7 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
             Display name
             <input
               value={displayName}
-              maxLength={40}
+              maxLength={LIMITS.displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               aria-invalid={Boolean(error && !displayName.trim())}
             />
@@ -79,7 +75,7 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
             Campus (optional, broad)
             <input
               value={campusLabel}
-              maxLength={40}
+              maxLength={LIMITS.campus}
               placeholder="e.g. Main campus"
               onChange={(e) => setCampusLabel(e.target.value)}
             />
@@ -88,22 +84,14 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
             Short bio
             <textarea
               value={bio}
-              maxLength={280}
+              maxLength={LIMITS.bio}
               rows={3}
               placeholder="What you study, what you enjoy helping with."
               onChange={(e) => setBio(e.target.value)}
             />
-            <span className="hint">{280 - bio.length} characters left</span>
+            <span className="hint">{LIMITS.bio - bio.length} characters left</span>
           </label>
-          <label>
-            Interests (comma-separated)
-            <input
-              value={interests}
-              placeholder="python, careers, spanish"
-              onChange={(e) => setInterests(e.target.value)}
-            />
-          </label>
-          <label>
+          <label className="span-2">
             How do you prefer to meet?
             <select
               value={remotePreference}
@@ -120,7 +108,7 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
         {error && <ErrorBox message={error} />}
         {saved && !onboarding && <Notice onDismiss={() => setSaved(false)}>Profile saved.</Notice>}
         <div className="form-actions">
-          <span>Only your display name, bio, interests and broad campus are shared.</span>
+          <span>Only your display name, bio and broad campus are shared.</span>
           <button className="button button-dark" disabled={busy}>
             {busy ? 'Saving…' : onboarding ? 'Continue' : 'Save profile'} <span>→</span>
           </button>

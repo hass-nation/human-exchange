@@ -1,6 +1,7 @@
 import { HashRouter, Link, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { Avatar, ErrorBox, Spinner } from './components/ui'
 import { signOut } from './lib/data'
+import { LiveProvider, useLive } from './lib/live'
 import { SessionProvider, useSession } from './lib/session'
 import { isConfigured } from './lib/supabase'
 import AuthScreen from './screens/AuthScreen'
@@ -77,9 +78,24 @@ function Shell() {
   }
   if (!profile) return <Frame><ProfileScreen onboarding /></Frame>
 
-  const nav = (to: string, label: string) => (
+  return (
+    <LiveProvider userId={profile.id}>
+      <SignedIn />
+    </LiveProvider>
+  )
+}
+
+function SignedIn() {
+  const { profile } = useSession()
+  const { pending } = useLive()
+  const nav = (to: string, label: string, badge = 0) => (
     <NavLink to={to} end={to === '/'} className="nav-link">
       {label}
+      {badge > 0 && (
+        <span className="nav-count" aria-label={`${badge} waiting for you`}>
+          {badge}
+        </span>
+      )}
     </NavLink>
   )
 
@@ -90,13 +106,13 @@ function Shell() {
         <nav className="main-nav" aria-label="Main navigation">
           {nav('/', 'Discover')}
           {nav('/matches', 'Matches')}
-          {nav('/exchanges', 'Exchanges')}
+          {nav('/exchanges', 'Exchanges', pending)}
           {nav('/skills', 'My listings')}
         </nav>
         <div className="account-chip">
           <Link to="/profile" className="account-link" aria-label="Your profile">
-            <Avatar name={profile.displayName} size="small" />
-            <span>{profile.displayName}</span>
+            <Avatar name={profile!.displayName} size="small" />
+            <span>{profile!.displayName}</span>
           </Link>
           <button className="text-button" onClick={() => void signOut()}>
             Sign out

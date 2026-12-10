@@ -107,7 +107,7 @@ Use camelCase in TypeScript and map to the snake_case database columns in the da
 
 ## Current build status and immediate handoffs
 
-**Implemented on the shared frontend branch:** the dashboard design (discovery board, category/format/type filters, listing cards, hero and stats, mobile layout) is now wired to Supabase. The branch adds sign-up/sign-in with demo-account quick sign-in, profile onboarding, persistent offer/request creation with pause/reactivate, reciprocal match cards that render the shared matcher's `reasons`, propose/pass, accept/decline/withdraw/cancel, private realtime chat and two-party completion. The UI has not yet run against a real Supabase project: it waits on the migrations and RLS. `docs/frontend-contract.md` lists exactly what the UI reads and writes.
+**Implemented on the shared frontend branch:** the dashboard design is wired to the backend branch's Supabase schema, view and RPCs. It covers sign-in with demo-account quick sign-in, profile, posting and pausing listings, a getting-started checklist, discovery, reciprocal matches with readable reasons, propose/pass, accept/decline/withdraw/cancel, private realtime chat and two-party completion. Live toasts and a nav badge show each step arriving in the other student's window. It has been run end to end against an in-memory stand-in for that backend, not yet against a deployed project. `docs/frontend-contract.md` lists the calls and three open decisions; the main one is that the shared matcher and the seed data disagree on availability, so the seeded Aisha/Maya pair doesn't match.
 
 ## Local setup (frontend)
 

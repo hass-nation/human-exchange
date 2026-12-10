@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Avatar, Empty, ErrorBox, SectionHeading, Spinner, StatusBadge, useLoad } from '../components/ui'
+import { Avatar, Empty, ErrorBox, SectionHeading, Spinner, StatusBadge, useLoad, useTitle } from '../components/ui'
 import { findReciprocalMatches, type SkillListing } from '../domain/matching'
-import { getProfiles, listActiveListings, listMyExchanges, propose } from '../lib/data'
+import { listBoard, listMyExchanges, propose } from '../lib/data'
+import { useLive } from '../lib/live'
 import { useMe } from '../lib/session'
-import { suggestionsFor, type Suggestion } from '../lib/suggestions'
+import { humanizeReason, suggestionsFor, type Suggestion } from '../lib/suggestions'
 import type { Profile } from '../lib/types'
 import { DELIVERY_LABELS } from '../lib/types'
 
@@ -30,13 +31,14 @@ function usePassed(userId: string) {
 }
 
 export default function MatchesScreen() {
+  useTitle('Matches')
   const { userId } = useMe()
+  const { version } = useLive()
   const { passed, pass, reset } = usePassed(userId)
 
   const { data, error, loading, reload } = useLoad(async () => {
-    const [listings, exchanges] = await Promise.all([listActiveListings(), listMyExchanges()])
+    const [{ listings, profiles }, exchanges] = await Promise.all([listBoard(), listMyExchanges()])
     const matches = findReciprocalMatches(listings)
-    const profiles = await getProfiles(listings.map((l) => l.ownerId))
     const mine = listings.filter((l) => l.ownerId === userId)
     return {
       matches,
@@ -45,7 +47,7 @@ export default function MatchesScreen() {
       hasOffer: mine.some((l) => l.kind === 'offer'),
       hasRequest: mine.some((l) => l.kind === 'request'),
     }
-  }, [userId])
+  }, [userId, version])
 
   const suggestions = useMemo(
     () => (data ? suggestionsFor(userId, data.matches, data.exchanges, passed) : []),
@@ -99,6 +101,7 @@ export default function MatchesScreen() {
               key={s.key}
               s={s}
               partner={data?.profiles.get(s.partnerId)}
+              me={userId}
               onPass={() => pass(s.key)}
             />
           ))}
@@ -114,10 +117,12 @@ export default function MatchesScreen() {
 function MatchCard({
   s,
   partner,
+  me,
   onPass,
 }: {
   s: Suggestion
   partner: Profile | undefined
+  me: string
   onPass: () => void
 }) {
   const navigate = useNavigate()
@@ -129,19 +134,16 @@ function MatchCard({
     setBusy(true)
     setError(null)
     try {
-      const ex = await propose({
-        recipientId: s.partnerId,
-        proposerOfferListingId: s.myOffer.id,
-        proposerRequestListingId: s.myRequest.id,
-        recipientOfferListingId: s.theirOffer.id,
-        recipientRequestListingId: s.theirRequest.id,
-      })
-      navigate(`/exchanges/${ex.id}`)
+      // The schema stores my offer → their request; the return leg is derived.
+      const id = await propose(s.myOffer.id, s.theirRequest.id)
+      navigate(`/exchanges/${id}`)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
     }
   }
+
+  const waitingOnMe = s.existing?.status === 'proposed' && s.existing.recipientId === me
 
   return (
     <article className="match-card">
@@ -169,12 +171,8 @@ function MatchCard({
       <div className="match-reasons">
         <span className="reasons-title">Why this fits</span>
         {s.reasons.map((r) => (
-          <span key={r}>✓ {r}</span>
+          <span key={r}>✓ {humanizeReason(r, s.viewerIs, name)}</span>
         ))}
-        <span className="legend">
-          Student A is {s.viewerIs === 'A' ? 'you' : name}; Student B is{' '}
-          {s.viewerIs === 'B' ? 'you' : name}.
-        </span>
         {s.alternatives > 0 && (
           <span className="legend">
             {s.alternatives} other combination{s.alternatives > 1 ? 's' : ''} of your listings
@@ -186,7 +184,7 @@ function MatchCard({
       {error && <ErrorBox message={error} />}
       {s.existing ? (
         <Link className="button button-dark" to={`/exchanges/${s.existing.id}`}>
-          Open exchange <span>→</span>
+          {waitingOnMe ? `Review ${name}’s proposal` : 'Open exchange'} <span>→</span>
         </Link>
       ) : (
         <div className="match-actions">

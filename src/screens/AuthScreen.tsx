@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Avatar, ErrorBox, Notice } from '../components/ui'
+import { Avatar, ErrorBox, Notice, useTitle } from '../components/ui'
 import { signIn, signUp } from '../lib/data'
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../lib/demo'
 
@@ -25,9 +25,11 @@ export function WelcomeArt() {
 }
 
 export default function AuthScreen() {
+  useTitle('Sign in')
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -47,8 +49,12 @@ export default function AuthScreen() {
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!email.trim()) return setError('Enter your email.')
-    if (password.length < 8) return setError('Passwords need at least 8 characters.')
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('Enter a valid email address.')
+    if (!password) return setError('Enter your password.')
+    if (mode === 'signup') {
+      if (password.length < 8) return setError('Choose a password with at least 8 characters.')
+      if (password !== confirm) return setError('The two passwords don’t match.')
+    }
     void run(async () => {
       if (mode === 'signin') {
         await signIn(email.trim(), password)
@@ -125,15 +131,25 @@ export default function AuthScreen() {
             <input
               type="password"
               autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
+          {mode === 'signup' && (
+            <label className="field">
+              Confirm password
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+            </label>
+          )}
           {error && <ErrorBox message={error} />}
           {notice && <Notice>{notice}</Notice>}
           <button className="button button-dark button-wide" disabled={busy}>
-            {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'}
+            {busy ? (mode === 'signin' ? 'Signing in…' : 'Creating account…') : mode === 'signin' ? 'Sign in' : 'Create account'}
             <span>→</span>
           </button>
           <p className="hint">Other students never see your email, only your display name and profile.</p>
