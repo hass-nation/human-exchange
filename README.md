@@ -105,6 +105,32 @@ Use camelCase in TypeScript and map to the snake_case database columns in the da
 - Location is optional and broad. Do not collect exact addresses.
 - Document precisely what “verified student” means before showing that badge.
 
+## Current build status and immediate handoffs
+
+**Implemented on the shared frontend branch:** responsive discovery dashboard, category/type filters, synthetic listing cards, local offer/request creation, pause/reactivate controls, demo account switcher, and explainable reciprocal match cards. The current screen uses in-memory state only; changes reset on refresh. Sign-in, persistent storage, exchange proposals, and chat are not wired yet.
+
+### Claude — continue the frontend
+
+- Keep building on `claude/youthful-brahmagupta-vnvrxo`; first review the current dashboard before replacing screens.
+- Add sign-up/sign-in and profile onboarding, then connect listings to the `DataService` contract in `web/src/services/api.ts`.
+- Add proposal/accept/pass and exchange/chat screens once the Supabase adapter is available.
+- Preserve the reciprocal “why this fits” explanation, demo account switcher, and mobile layout.
+- Report any fields the UI needs that are missing from `web/src/types.ts` before changing the shared contract.
+
+### Freebuff — implement the backend contract
+
+- Create Supabase migrations for the four tables in the data model and map fields to `web/src/types.ts`; call out any mismatch before changing field names.
+- Implement RLS and an allow/deny matrix for profile, listing, exchange, and message operations.
+- Seed only fictional demo users/listings; make the Aisha/Maya Python↔CV example produce a two-way match.
+- Configure private realtime messages for accepted exchanges and document the environment variables and local setup.
+- Submit schema/migration and policy notes on a separate branch; never include service-role keys or real user data.
+
+### Codex — integrate and harden
+
+- Review both workstreams against the README contract, resolve schema/API mismatches, and wire the Supabase adapter.
+- Check the complete two-account proposal → accept → chat → completion demo and record any remaining blockers.
+- Keep the repo’s claims aligned with what is actually implemented; no student verification or adoption claims without evidence.
+
 ## Work allocation
 
 Claude and Freebuff should work on separate branches and own separate files. First agree the schema/API contract in this README or a short issue; do not build against guessed field names. Open a PR with setup notes, screenshots or SQL policy notes, and blockers. Never commit secrets.
