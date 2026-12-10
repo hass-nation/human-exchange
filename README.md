@@ -76,11 +76,24 @@ The judge should be able to see the full loop without a verbal explanation: two 
 | Table | Purpose | Core fields |
 |---|---|---|
 | `profiles` | Discoverable student profile | `id` (auth user), `display_name`, `bio`, optional `campus_label`, `remote_preference`, optional verified-status fields only if verification exists |
-| `listings` | Skills a student offers or wants | `id`, `owner_id`, `kind` (`offer`/`request`), `title`, `category`, `tags`, `availability`, `session_minutes`, `delivery_mode`, `status` |
-| `exchanges` | Proposal pairing both sides of a swap | `id`, `offer_listing_id`, `request_listing_id`, `proposer_id`, `recipient_id`, `status`, timestamps |
+| `listings` | Skills a student offers or wants | `id`, `owner_id`, `kind` (`offer`/`request`), `title`, `category`, `tags`, `availability_slots`, `session_minutes`, `delivery_mode`, `status` |
+| `exchanges` | Proposal pairing both sides of a reciprocal swap | `id`, `proposer_offer_listing_id`, `proposer_request_listing_id`, `recipient_offer_listing_id`, `recipient_request_listing_id`, `proposer_id`, `recipient_id`, `status`, timestamps |
 | `messages` | Private exchange coordination | `id`, `exchange_id`, `sender_id`, `body`, `created_at` |
 
-Compute match eligibility and explanation from the listings; do not persist a score unless a real product need emerges. Constrain status values and validate that an exchange joins two different users and complementary listing kinds.
+Compute match eligibility and explanation from the listings; do not persist a score unless a real product need emerges. Each exchange references four listings: an offer and request from each participant. Constrain status values and validate that every listing belongs to the correct participant, has the expected kind, and joins two different users.
+
+## Shared matching contract
+
+The first implementation lives in `src/domain/matching.ts` and exports `findReciprocalMatches(listings)`. It is pure TypeScript and does not depend on React or Supabase, so the UI and backend can integrate against one explicit contract.
+
+- A reciprocal suggestion needs four active listings: proposer offer, proposer request, recipient offer, and recipient request.
+- Each offer must match the other student's request by normalized category or at least one shared tag.
+- The same two students must share at least one normalized `availability_slot` across all four listings and at least one compatible `delivery_mode` (`remote`, `in_person`, or `either`). The matcher does not infer student verification; enforce that separately.
+- Suggestions rank by shared tags, exact category matches, common availability slots, then compatible delivery modes. Ties break on listing IDs so ordering is stable.
+- Each suggestion returns both participants' four listings, rank signals, and plain-language reasons derived from the actual matching fields.
+- Persist the four listing IDs on `exchanges` when a proposer sends the suggestion. Do not persist or present a numerical “match score.”
+
+Use camelCase in TypeScript and map to the snake_case database columns in the data-access layer. Availability slots should use shared identifiers such as `weekday-evening`; do not compare free-form prose. The UI should render returned `reasons` instead of inventing its own explanation.
 
 ### Access and privacy rules
 
