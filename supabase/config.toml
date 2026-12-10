@@ -1,0 +1,41 @@
+# Local Supabase stack for Human Exchange.
+# Keys below are the documented Supabase CLI settings needed for this project.
+# Do not add secrets here: this file is committed.
+
+project_id = "human-exchange"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[realtime]
+enabled = true
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000"]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+# Local demo only: no confirmation mail is sent, demo accounts can sign in at once.
+enable_confirmations = false
