@@ -23,12 +23,12 @@ export interface SkillListing {
 }
 
 export interface ReciprocalMatch {
-  proposerId: string;
-  recipientId: string;
-  proposerOffer: SkillListing;
-  proposerRequest: SkillListing;
-  recipientOffer: SkillListing;
-  recipientRequest: SkillListing;
+  studentAId: string;
+  studentBId: string;
+  studentAOffer: SkillListing;
+  studentARequest: SkillListing;
+  studentBOffer: SkillListing;
+  studentBRequest: SkillListing;
   availabilityOverlap: readonly string[];
   compatibleDeliveryModes: readonly Exclude<DeliveryMode, "either">[];
   reasons: readonly string[];
@@ -62,7 +62,9 @@ const skillFit = (offer: SkillListing, request: SkillListing): SkillFit | null =
   const offerTags = new Set(offer.tags.map(normalize).filter(Boolean));
   const matchedTags = [...new Set(request.tags.map(normalize).filter((tag) => offerTags.has(tag)))]
     .sort((a, b) => a.localeCompare(b));
-  const exactCategoryMatch = normalize(offer.category) === normalize(request.category);
+  const offerCategory = normalize(offer.category);
+  const requestCategory = normalize(request.category);
+  const exactCategoryMatch = offerCategory.length > 0 && offerCategory === requestCategory;
 
   if (!exactCategoryMatch && matchedTags.length === 0) return null;
   return { matchedTags, exactCategoryMatch };
@@ -93,12 +95,16 @@ const buildReasons = (
     `Their “${recipientOffer.title}” offer matches your “${proposerRequest.title}” request.`,
   ];
 
-  const tagCount = firstFit.matchedTags.length + secondFit.matchedTags.length;
-  const categoryCount =
-    Number(firstFit.exactCategoryMatch) + Number(secondFit.exactCategoryMatch);
-
-  if (tagCount > 0) reasons.push(`The skills share ${tagCount} matching tag(s).`);
-  if (categoryCount > 0) reasons.push(`There are ${categoryCount} exact category match(es).`);
+  if (firstFit.exactCategoryMatch) {
+    reasons.push(`The first skill pair shares the category “${proposerOffer.category}”.`);
+  } else {
+    reasons.push(`The first skill pair shares tags: ${firstFit.matchedTags.join(", ")}.`);
+  }
+  if (secondFit.exactCategoryMatch) {
+    reasons.push(`The second skill pair shares the category “${recipientOffer.category}”.`);
+  } else {
+    reasons.push(`The second skill pair shares tags: ${secondFit.matchedTags.join(", ")}.`);
+  }
   reasons.push(`You share availability: ${availability.join(", ")}.`);
   reasons.push(`You can meet by ${modes.join(" or ")}.`);
   return reasons;
@@ -163,12 +169,12 @@ export function findReciprocalMatches(
                 Number(firstFit.exactCategoryMatch) + Number(secondFit.exactCategoryMatch);
 
               matches.push({
-                proposerId,
-                recipientId,
-                proposerOffer,
-                proposerRequest,
-                recipientOffer,
-                recipientRequest,
+                studentAId: proposerId,
+                studentBId: recipientId,
+                studentAOffer: proposerOffer,
+                studentARequest: proposerRequest,
+                studentBOffer: recipientOffer,
+                studentBRequest: recipientRequest,
                 availabilityOverlap,
                 compatibleDeliveryModes: modes,
                 reasons: buildReasons(
@@ -200,9 +206,9 @@ export function findReciprocalMatches(
     b.rankSignals.exactCategoryMatches - a.rankSignals.exactCategoryMatches ||
     b.rankSignals.commonAvailabilityCount - a.rankSignals.commonAvailabilityCount ||
     b.rankSignals.commonDeliveryModeCount - a.rankSignals.commonDeliveryModeCount ||
-    compareStrings(a.proposerOffer.id, b.proposerOffer.id) ||
-    compareStrings(a.proposerRequest.id, b.proposerRequest.id) ||
-    compareStrings(a.recipientOffer.id, b.recipientOffer.id) ||
-    compareStrings(a.recipientRequest.id, b.recipientRequest.id)
+    compareStrings(a.studentAOffer.id, b.studentAOffer.id) ||
+    compareStrings(a.studentARequest.id, b.studentARequest.id) ||
+    compareStrings(a.studentBOffer.id, b.studentBOffer.id) ||
+    compareStrings(a.studentBRequest.id, b.studentBRequest.id)
   );
 }
