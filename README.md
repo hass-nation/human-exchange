@@ -77,7 +77,7 @@ The judge should be able to see the full loop without a verbal explanation: two 
 |---|---|---|
 | `profiles` | Discoverable student profile | `id` (auth user), `display_name`, `bio`, optional `campus_label`, `remote_preference`, optional verified-status fields only if verification exists |
 | `listings` | Skills a student offers or wants | `id`, `owner_id`, `kind` (`offer`/`request`), `title`, `category`, `tags`, `availability_slots`, `session_minutes`, `delivery_mode`, `status` |
-| `exchanges` | Proposal pairing both sides of a reciprocal swap | `id`, `proposer_offer_listing_id`, `proposer_request_listing_id`, `recipient_offer_listing_id`, `recipient_request_listing_id`, `proposer_id`, `recipient_id`, `status`, timestamps |
+| `exchanges` | Proposal pairing both sides of a reciprocal swap | `id`, `proposer_id`, `recipient_id`, `proposer_offer_listing_id`, `proposer_request_listing_id`, `recipient_offer_listing_id`, `recipient_request_listing_id`, `status`, timestamps |
 | `messages` | Private exchange coordination | `id`, `exchange_id`, `sender_id`, `body`, `created_at` |
 
 Compute match eligibility and explanation from the listings; do not persist a score unless a real product need emerges. Each exchange references four listings: an offer and request from each participant. Constrain status values and validate that every listing belongs to the correct participant, has the expected kind, and joins two different users.
@@ -93,7 +93,7 @@ The first implementation lives in `src/domain/matching.ts` and exports `findReci
 - Each suggestion returns both participants' four listings, rank signals, and plain-language reasons derived from the actual matching fields. It uses category names or the actual shared tags, plus the shared availability slots and compatible delivery modes.
 - Persist the four listing IDs on `exchanges` when a proposer sends the suggestion. Do not persist or present a numerical “match score.”
 
-Use camelCase in TypeScript and map to the snake_case database columns in the data-access layer. Availability slots should use shared identifiers such as `weekday-evening`; do not compare free-form prose. The UI should render returned `reasons` instead of inventing its own explanation.
+Use camelCase in TypeScript and map to the snake_case database columns in the data-access layer. Store availability as an array in `availability_slots` and expose it as `availabilitySlots`; values should use shared identifiers such as `weekday-evening`, not free-form prose. When either student proposes a suggestion, map the signed-in student to proposer fields and the other student to recipient fields. The UI should render returned `reasons` instead of inventing its own explanation.
 
 ### Access and privacy rules
 
