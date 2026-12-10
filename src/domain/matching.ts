@@ -45,7 +45,7 @@ interface SkillFit {
   exactCategoryMatch: boolean;
 }
 
-const normalize = (value: string): string => value.trim().toLocaleLowerCase();
+const normalize = (value: string): string => value.trim().toLowerCase();
 
 const valuesForMode = (mode: DeliveryMode): readonly ("remote" | "in_person")[] =>
   mode === "either" ? ["remote", "in_person"] : [mode];
@@ -55,7 +55,7 @@ const intersect = (lists: readonly (readonly string[])[]): string[] => {
   const [first, ...rest] = lists;
   return [...new Set(first.map(normalize))]
     .filter((value) => rest.every((list) => list.some((item) => normalize(item) === value)))
-    .sort((a, b) => a.localeCompare(b));
+    .sort(compareStrings);
 };
 
 const skillFit = (offer: SkillListing, request: SkillListing): SkillFit | null => {
@@ -78,7 +78,7 @@ const compatibleModes = (
     .filter((mode) => choices.every((available) => available.includes(mode)));
 };
 
-const compareStrings = (a: string, b: string): number => a.localeCompare(b);
+const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const buildReasons = (
   proposerOffer: SkillListing,
