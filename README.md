@@ -76,11 +76,24 @@ The judge should be able to see the full loop without a verbal explanation: two 
 | Table | Purpose | Core fields |
 |---|---|---|
 | `profiles` | Discoverable student profile | `id` (auth user), `display_name`, `bio`, optional `campus_label`, `remote_preference`, optional verified-status fields only if verification exists |
-| `listings` | Skills a student offers or wants | `id`, `owner_id`, `kind` (`offer`/`request`), `title`, `category`, `tags`, `availability`, `session_minutes`, `delivery_mode`, `status` |
-| `exchanges` | Proposal pairing both sides of a swap | `id`, `offer_listing_id`, `request_listing_id`, `proposer_id`, `recipient_id`, `status`, timestamps |
+| `listings` | Skills a student offers or wants | `id`, `owner_id`, `kind` (`offer`/`request`), `title`, `category`, `tags`, `availability_slots`, `session_minutes`, `delivery_mode`, `status` |
+| `exchanges` | Proposal pairing both sides of a reciprocal swap | `id`, `proposer_id`, `recipient_id`, `proposer_offer_listing_id`, `proposer_request_listing_id`, `recipient_offer_listing_id`, `recipient_request_listing_id`, `status`, timestamps |
 | `messages` | Private exchange coordination | `id`, `exchange_id`, `sender_id`, `body`, `created_at` |
 
-Compute match eligibility and explanation from the listings; do not persist a score unless a real product need emerges. Constrain status values and validate that an exchange joins two different users and complementary listing kinds.
+Compute match eligibility and explanation from the listings; do not persist a score unless a real product need emerges. Each exchange references four listings: an offer and request from each participant. Constrain status values and validate that every listing belongs to the correct participant, has the expected kind, and joins two different users.
+
+## Shared matching contract
+
+The first implementation lives in `src/domain/matching.ts` and exports `findReciprocalMatches(listings)`. It is pure TypeScript and does not depend on React or Supabase, so the UI and backend can integrate against one explicit contract.
+
+- A reciprocal suggestion contains four active listings: student A’s offer and request, plus student B’s offer and request. Student A/B are stable identifiers for the suggestion, not the exchange initiator; when either student sends a proposal, the authenticated sender becomes the proposer.
+- Each offer must match the other student's request by a non-empty normalized category or at least one shared tag. Empty categories never count as a match.
+- The same two students must share at least one normalized `availability_slot` across all four listings and at least one compatible `delivery_mode` (`remote`, `in_person`, or `either`). The matcher does not infer student verification; enforce that separately.
+- Suggestions rank by shared tags, exact category matches, common availability slots, then compatible delivery modes. Ties break on listing IDs so ordering is stable.
+- Each suggestion returns both participants' four listings, rank signals, and plain-language reasons derived from the actual matching fields. It uses category names or the actual shared tags, plus the shared availability slots and compatible delivery modes.
+- Persist the four listing IDs on `exchanges` when a proposer sends the suggestion. Do not persist or present a numerical “match score.”
+
+Use camelCase in TypeScript and map to the snake_case database columns in the data-access layer. Store availability as an array in `availability_slots` and expose it as `availabilitySlots`; values should use shared identifiers such as `weekday-evening`, not free-form prose. When either student proposes a suggestion, map the signed-in student to proposer fields and the other student to recipient fields. The UI should render returned `reasons` instead of inventing its own explanation.
 
 ### Access and privacy rules
 
@@ -114,7 +127,7 @@ Claude and Freebuff should work on separate branches and own separate files. Fir
 **Own:** database foundation and data access controls.
 
 - Implement migrations for profiles, listings, exchanges, and messages using the agreed schema.
-- Add constraints/indexes for complementary listing types, distinct participants, status transitions, and discovery filters.
+- Add constraints/indexes for complementary listing types, distinct participants, status transitions, discovery filters, and each exchange listing’s owner/kind.
 - Write RLS policies and a clear allow/deny matrix for each table and operation.
 - Configure the accepted-exchange chat for realtime delivery; ensure only participants can receive or send messages.
 - Document Auth setup, environment variable names, and safe synthetic seed data. Do not expose or commit secrets.
