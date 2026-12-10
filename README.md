@@ -1,142 +1,174 @@
 # Human Exchange
 
-A Supabase-powered platform for people to exchange practical skills and small acts of help. Someone can offer what they know, ask for help with something they need, agree an exchange, and coordinate it through the app.
+**A trusted student network where skills are traded, not bought.** Post one thing you can teach and one thing you want to learn; Human Exchange finds a compatible peer, proposes a fair swap, and gives both students a private place to arrange it.
 
-> **Product assumption:** “Human Exchange” means a peer-to-peer, no-cash skill exchange. This brief makes that assumption explicit so it can be changed before implementation if needed.
+## The product bet
 
-## Goal
+Students already help each other informally, but finding a good reciprocal match is awkward: listings are scattered across group chats, and one-sided tutoring can feel like asking for a favour. Human Exchange turns that into a clear, two-way exchange.
 
-Ship a working, demo-ready MVP that proves the core loop:
+**Example:** A student offers Python help and wants CV feedback. Another offers CV feedback and wants Python help. Human Exchange surfaces the reciprocal match, explains why it fits, and lets them agree a short session.
 
-1. A person creates a profile and posts a skill they can offer or a skill they want help with.
-2. They discover a relevant person or listing.
-3. They send an exchange request and agree the details.
-4. They coordinate in a private conversation and mark the exchange complete.
+**Initial wedge:** one student community or campus, then expand only after the exchange loop works. Student status must be genuinely verified before it is described as verified; do not treat a self-entered university name as proof.
 
-Keep the first version focused on matching people and completing an exchange. Do not add payments, public contact details, complex reputation systems, or AI matching to the MVP.
+**Working assumption:** this is a no-cash, peer-to-peer skill exchange. If the event brief defines Human Exchange differently, update this before building.
 
-## Target users and problem
+## Why this version can stand out
 
-People often have useful skills but no simple way to find someone nearby or online who can help in return. Human Exchange makes those offers and requests visible, then gives both people a safe way to agree and coordinate.
+The product is not just a directory of offers. Its core interaction is a **reciprocal match**: pair one student's offer with another student's request, check that the arrangement is practical, then show the reason for the match.
 
-Example: one person offers help with Python and asks for CV feedback; another offers CV feedback and wants help with Python.
+The first matchmaker should be deterministic and explainable, not an unneeded AI call:
+
+1. Require complementary listings: one active offer and one active request in a related category.
+2. Exclude self-matches and unavailable listings.
+3. Rank eligible pairs using category/tag overlap, compatible availability, and remote/in-person preference.
+4. Show a plain-language reason, such as “You can teach Python; Maya wants Python help and can offer CV feedback.”
+5. Let both people accept or pass. Never create a match or message on someone's behalf.
+
+This creates a visible technical feature, keeps recommendations understandable, and gives the demo a clear “aha” moment.
+
+## The live demo story
+
+Use synthetic accounts and data only. Do not claim real adoption or verified users unless it has actually been achieved.
+
+1. **Aisha** signs in, posts “I can help with Python” and “I want CV feedback.”
+2. **Maya** signs in, posts “I can help with CVs” and “I want Python help.”
+3. The match screen proposes their reciprocal swap and explains the fit.
+4. Aisha sends a proposal; Maya accepts.
+5. They exchange messages live in the private conversation.
+6. Both confirm the session is complete; the exchange status updates.
+
+The judge should be able to see the full loop without a verbal explanation: two profiles → reciprocal match → accepted exchange → real-time coordination → completed outcome.
 
 ## MVP scope
 
-### Must ship
+### Must build
 
-- **Authentication:** sign up, sign in, sign out, and a basic account profile.
-- **Profiles:** display name, short bio, skills/interests, and optional broad location or remote-only preference.
-- **Listings:** create, edit, pause, and remove an offer or request. Each listing has a title, description, category, and availability.
-- **Discovery:** browse and filter by offer/request, category, and remote/in-person preference.
-- **Exchange requests:** send, accept, decline, and cancel requests; show clear status.
-- **Private coordination:** a conversation available only to the two exchange participants.
-- **Completion:** both sides can mark an accepted exchange complete.
-- **Responsive interface:** usable on mobile and desktop, with loading, empty, success, and error states.
-- **Demo path:** seed or provide realistic sample listings and a short scripted journey that works during a live demo.
+- Sign up, sign in, and sign out.
+- Student profile with display name, short bio, interests, and optional broad campus/remote preference.
+- One or more **offers** and **requests** per profile, each with category, tags, availability, and session length.
+- Discovery by category and delivery mode.
+- Explainable reciprocal match suggestions with an accept/pass action.
+- Exchange proposal states: proposed, accepted, declined, cancelled, completed.
+- Private, real-time chat for the two participants in an accepted exchange.
+- Two-party completion confirmation.
+- Responsive interface with useful loading, empty, validation, and error states.
+- Seeded synthetic demo data plus two prepared demo accounts.
 
-### Explicitly out of scope for the first version
+### Leave out of v1
 
-- Payments, escrow, credits, or cash valuation.
-- Public phone numbers, email addresses, or exact home locations.
-- Group exchanges, live video, calendar integrations, and push notifications.
-- AI-generated matches or recommendations.
-- A public review system. Add reviews only after the basic exchange flow works and both parties can verify completion.
+- Payments, credits, escrow, or cash valuation.
+- AI matching, embeddings, or a chatbot.
+- Public phone numbers, email addresses, or exact locations.
+- Group exchanges, video, calendar integration, push notifications, or public reviews.
+- A complex trust score. Use clear status and verified identity only where actually supported.
 
-## Proposed stack and architecture
+## Technical plan
 
 - **Frontend:** React + TypeScript + Vite.
-- **Backend:** Supabase Auth, Postgres, and Row Level Security (RLS).
-- **Data access:** Supabase client from the frontend; keep authorization in RLS policies, not only in UI checks.
-- **Deployment:** choose the simplest available static host for the frontend; keep Supabase URL and anon key in environment variables.
-- **Repository:** keep the first implementation small and documented. Do not commit secrets, service-role keys, or real user data.
+- **Supabase:** Auth, Postgres, Row Level Security (RLS), and Realtime for accepted-exchange chat.
+- **Matching:** a small typed function over active offers and requests; display the match reasons in the UI.
+- **Security:** enable RLS on every exposed table. Frontend checks improve UX but are never the authorization boundary.
+- **Secrets:** use environment variables for the project URL and anon/publishable key; never commit a service-role key, passwords, or real user data.
+- **Deployment:** choose one static host and keep the deployed demo connected to the intended Supabase project.
 
-### Initial data model
+### Data model
 
-| Table | Purpose | Key fields |
+| Table | Purpose | Core fields |
 |---|---|---|
-| `profiles` | Public, user-controlled profile | `id` (matches auth user), `display_name`, `bio`, `location_label` (optional/coarse), `remote_only` |
-| `listings` | Skill offers and requests | `id`, `owner_id`, `kind` (`offer`/`request`), `title`, `description`, `category`, `availability`, `status` |
-| `exchange_requests` | A proposed exchange between two users | `id`, `listing_id`, `requester_id`, `owner_id`, `message`, `status`, timestamps |
-| `messages` | Private coordination for an exchange | `id`, `exchange_request_id`, `sender_id`, `body`, `created_at` |
+| `profiles` | Discoverable student profile | `id` (auth user), `display_name`, `bio`, optional `campus_label`, `remote_preference`, optional verified-status fields only if verification exists |
+| `listings` | Skills a student offers or wants | `id`, `owner_id`, `kind` (`offer`/`request`), `title`, `category`, `tags`, `availability`, `session_minutes`, `delivery_mode`, `status` |
+| `exchanges` | Proposal pairing both sides of a swap | `id`, `offer_listing_id`, `request_listing_id`, `proposer_id`, `recipient_id`, `status`, timestamps |
+| `messages` | Private exchange coordination | `id`, `exchange_id`, `sender_id`, `body`, `created_at` |
 
-Add fields only when a working flow needs them. Keep status values constrained and transitions explicit.
+Compute match eligibility and explanation from the listings; do not persist a score unless a real product need emerges. Constrain status values and validate that an exchange joins two different users and complementary listing kinds.
 
-### Minimum access rules
+### Access and privacy rules
 
-- A user can read and update their own profile; other signed-in users can see only the profile fields intended for discovery.
-- Signed-in users can read active listings; only the listing owner can create, edit, pause, or delete their listing.
-- Only the requester and listing owner can view or update their exchange request.
-- Only those same two participants can read or send messages for that exchange; the sender ID must match the authenticated user.
-- Validate required fields and message length. Never put the Supabase service-role key in the frontend.
-- Treat location as optional and broad. Do not collect exact addresses in the profile.
+- A user can update only their own profile and listings.
+- Discovery reads only active listings and profile fields intended to be public to signed-in users.
+- Only the two participants can read or change an exchange.
+- Only the two participants can read/send messages for that exchange; the sender must be the authenticated user.
+- RLS must enforce these rules even if a caller bypasses the UI.
+- Location is optional and broad. Do not collect exact addresses.
+- Document precisely what “verified student” means before showing that badge.
 
 ## Work allocation
 
-Each collaborator should use a separate branch and avoid editing the other workstream’s files. Open a PR with a short summary, screenshots or schema notes, and any remaining blockers. Do not commit secrets.
+Claude and Freebuff should work on separate branches and own separate files. First agree the schema/API contract in this README or a short issue; do not build against guessed field names. Open a PR with setup notes, screenshots or SQL policy notes, and blockers. Never commit secrets.
 
-### Claude — frontend experience
+### Claude — product UI and match experience
 
-**Own:** frontend app shell and user-facing flows.
+**Own:** frontend screens, responsive presentation, and the visible reciprocal-match experience.
 
-- Build the responsive React + TypeScript + Vite shell and navigation.
-- Implement the sign-in/sign-up screens and profile form against the agreed Supabase interface.
-- Implement listing creation, discovery/filtering, listing details, exchange request states, and the conversation UI.
-- Include realistic loading, empty, validation, error, and success states.
-- Use mock data or a thin service interface until Freebuff’s schema and API contract are ready; do not invent database fields independently.
-- Add a concise local run section or handoff notes with required environment variable names (never values).
+- Build the React + TypeScript + Vite app shell and navigation.
+- Implement sign-in/sign-up, onboarding, student profile, and offer/request creation.
+- Build discovery cards and the reciprocal-match screen, including the plain-language “why this fits” explanation.
+- Implement propose, accept/pass, exchange status, and the private chat interface against the agreed contract.
+- Add loading, empty, validation, error, and success states; make the scripted demo easy to follow.
+- Use mock data/service functions until Freebuff's contract is ready; do not invent database fields or claim verification that is not implemented.
 
-**Deliver:** a frontend PR with a clear list of screens, run instructions, and the exact API/data contract it expects.
+**Deliver:** frontend PR, exact data contract expected, local setup instructions, and screenshots of the demo flow.
 
-### Freebuff — Supabase foundation
+### Freebuff — Supabase schema, RLS, and realtime
 
-**Own:** database, authentication setup guidance, and authorization rules.
+**Own:** database foundation and data access controls.
 
-- Propose and implement the initial Postgres schema for profiles, listings, exchange requests, and messages.
-- Add SQL migrations or a reproducible schema file; include indexes and constraints for core queries and status transitions.
-- Write and review RLS policies for profile visibility, listing ownership, exchange participants, and private messages.
-- Document required Supabase Auth settings and environment variable names. Do not expose or commit secrets.
-- Provide a small, safe demo seed if practical; use synthetic data only.
-- Include a concise policy matrix showing who can select, insert, update, and delete each table.
+- Implement migrations for profiles, listings, exchanges, and messages using the agreed schema.
+- Add constraints/indexes for complementary listing types, distinct participants, status transitions, and discovery filters.
+- Write RLS policies and a clear allow/deny matrix for each table and operation.
+- Configure the accepted-exchange chat for realtime delivery; ensure only participants can receive or send messages.
+- Document Auth setup, environment variable names, and safe synthetic seed data. Do not expose or commit secrets.
+- Include a reproducible way to check that an unrelated signed-in account cannot read another exchange or its messages.
 
-**Deliver:** a backend PR with migrations, RLS policy notes, setup instructions, and the frontend-facing data contract.
+**Deliver:** backend PR with migrations, policy matrix, realtime setup, frontend contract, and setup instructions.
 
-### Codex — integration and delivery
+### Codex — product integration and demo
 
-**Own:** product coordination, integration, and release readiness.
+**Own:** keeping both workstreams aligned and making the end-to-end demo reliable.
 
-- Keep this README’s scope and API contract aligned across the two PRs.
-- Review both PRs for scope, consistency, accessibility, secrets handling, and RLS coverage.
-- Integrate the frontend and Supabase work once both contracts are clear.
-- Connect and verify the core demo journey, configure deployment without committing credentials, and document setup.
-- Track unresolved decisions and blockers in GitHub issues rather than letting them silently expand scope.
+- Maintain the product scope and settle schema/API questions before integration.
+- Review Claude's and Freebuff's PRs for consistency, privacy, RLS, accessibility, and demo clarity.
+- Integrate the deterministic match function and ensure its explanation matches the actual inputs.
+- Connect the two-account flow, configure deployment safely, and verify the demo from sign-in through completion.
+- Track real blockers and decisions; do not invent traction, student verification, or successful exchanges.
 
-## Milestones
+## Build sequence
 
-1. **Plan and contract:** agree the listing/request terminology, status values, and frontend-to-Supabase contract.
-2. **Foundation:** repository scaffold, Auth flow, profile model, migrations, and RLS.
-3. **Marketplace:** listing create/edit/pause, browse, search/filter, and profile preview.
-4. **Exchange loop:** request, accept/decline, private conversation, and completion.
-5. **Demo polish:** responsive checks, realistic synthetic data, error/empty states, deployment, and a short demo script.
+1. **Lock the contract:** settle the fields, status transitions, demo accounts, and how student status is represented. Decide what counts as a compatible swap.
+2. **Parallel foundation:** Claude builds app shell and screens with mock data; Freebuff builds schema, RLS, and realtime policy. Keep their branches separate.
+3. **Reciprocal matching:** connect offer/request listings; implement the eligibility and ranking rules; show a reason for each proposed match.
+4. **Exchange loop:** proposal, accept/pass, private realtime messages, and two-party completion.
+5. **Demo hardening:** seed synthetic data, deploy, rehearse the six-step demo, and fix the most visible failures.
 
-Work in parallel on the frontend shell and database foundation after the contract is agreed. Do not integrate against guessed schema.
+## Demo acceptance checklist
+
+- Two accounts can sign in and create complementary listings.
+- The matchmaker proposes the correct reciprocal pair and explains why.
+- A proposal can be accepted; status is visible to both participants.
+- A new message appears live for the other participant.
+- A third account cannot read the exchange or its messages, enforced by RLS.
+- Both participants can confirm completion.
+- The full flow works on mobile and desktop with no secrets or real personal data in the repository.
+
+## What to measure after the build
+
+Do not present targets as achieved results. For a pilot, track:
+
+- Percentage of new profiles that publish both an offer and a request.
+- Reciprocal suggestions that become accepted exchanges.
+- Exchanges completed by both participants.
+- Time from joining to receiving a relevant suggestion.
+
+The first product signal is **completed reciprocal exchanges**, not sign-ups or listing count alone.
+
+## Open decisions
+
+- Which single student community will be the first pilot?
+- What proof, if any, can the event setup support for student verification?
+- Which delivery modes are included in the demo?
+- What minimum overlap qualifies two listings as a compatible swap?
+- Does completion require confirmation from both participants? Default: yes.
 
 ## Definition of done
 
-- A new user can sign up, create a profile, publish a listing, and find another user’s active listing.
-- A user can request an exchange; the listing owner can accept or decline it.
-- The two participants can exchange private messages; unrelated users cannot read them.
-- Both participants can see and mark the exchange complete.
-- RLS enforces the access rules even if someone bypasses the frontend.
-- The core journey works on mobile and desktop with clear empty, loading, and failure states.
-- Setup and deployment instructions use placeholders for secrets and never expose real credentials.
-- The demo can be completed using synthetic accounts and data.
-
-## Decisions to resolve early
-
-- Should an exchange pair an offer with a request, or can users agree any reciprocal arrangement?
-- Is location-based in-person discovery needed for the demo, or should v1 be remote-first?
-- Which static host is available for the frontend?
-- Should completion require both people to confirm before the status changes to completed?
-
-Until decided, keep listings independent, make location optional, support remote exchanges, and require both participants to confirm completion.
+The MVP is ready when two synthetic student accounts can create complementary offers/requests, receive an explainable reciprocal suggestion, agree a swap, coordinate through private realtime chat, and confirm completion—with RLS preventing a third account from viewing private exchange data.
