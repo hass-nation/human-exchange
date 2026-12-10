@@ -3,7 +3,7 @@ import { Avatar, ErrorBox, Spinner } from './components/ui'
 import { signOut } from './lib/data'
 import { SessionProvider, useSession } from './lib/session'
 import { isConfigured } from './lib/supabase'
-import AuthScreen from './screens/AuthScreen'
+import GuestDemoScreen from './screens/GuestDemoScreen'
 import DiscoverScreen from './screens/DiscoverScreen'
 import ExchangeScreen from './screens/ExchangeScreen'
 import ExchangesScreen from './screens/ExchangesScreen'
@@ -67,7 +67,7 @@ function Shell() {
   const { loading, session, profile, profileError, reloadProfile } = useSession()
 
   if (loading) return <Frame><Spinner /></Frame>
-  if (!session) return <Frame><AuthScreen /></Frame>
+  if (!session) return <Frame><GuestDemoScreen /></Frame>
   if (profileError) {
     return (
       <Frame>
