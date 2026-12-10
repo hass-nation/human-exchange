@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Avatar, Empty, ErrorBox, SectionHeading, Spinner, StatusBadge, useLoad } from '../components/ui'
-import { getListings, getProfiles, listMyExchanges, subscribeToExchanges } from '../lib/data'
+import { Avatar, Empty, ErrorBox, SectionHeading, Skeleton, StatusBadge, useLoad, useTitle } from '../components/ui'
+import { getListings, getProfiles, listMyExchanges } from '../lib/data'
+import { useLive } from '../lib/live'
 import { useMe } from '../lib/session'
 import type { Exchange } from '../lib/types'
 
@@ -13,21 +13,36 @@ const ORDER: Record<Exchange['status'], number> = {
   cancelled: 4,
 }
 
+/** What the viewer needs to do next, if anything. */
+export function nextStep(e: Exchange, me: string): string | null {
+  const iProposed = e.proposerId === me
+  if (e.status === 'proposed') return iProposed ? null : 'Waiting for your answer'
+  if (e.status === 'accepted') {
+    const mine = iProposed ? e.proposerCompleted : e.recipientCompleted
+    const theirs = iProposed ? e.recipientCompleted : e.proposerCompleted
+    if (!mine && theirs) return 'They confirmed. Confirm to complete'
+  }
+  return null
+}
+
 export default function ExchangesScreen() {
+  useTitle('Exchanges')
   const { userId } = useMe()
+  const { version } = useLive()
   const { data, error, loading, reload } = useLoad(async () => {
     const exchanges = await listMyExchanges()
     const [profiles, listings] = await Promise.all([
       getProfiles(exchanges.flatMap((e) => [e.proposerId, e.recipientId])),
-      getListings(exchanges.flatMap((e) => [e.proposerOfferListingId, e.recipientOfferListingId])),
+      getListings(exchanges.map((e) => e.offerListingId)),
     ])
     return { exchanges, profiles, listings }
-  }, [])
-
-  useEffect(() => subscribeToExchanges(() => void reload()), [reload])
+  }, [version])
 
   const sorted = [...(data?.exchanges ?? [])].sort(
-    (a, b) => ORDER[a.status] - ORDER[b.status] || b.updatedAt.localeCompare(a.updatedAt),
+    (a, b) =>
+      Number(Boolean(nextStep(b, userId))) - Number(Boolean(nextStep(a, userId))) ||
+      ORDER[a.status] - ORDER[b.status] ||
+      b.updatedAt.localeCompare(a.updatedAt),
   )
 
   return (
@@ -37,7 +52,7 @@ export default function ExchangesScreen() {
         title="Exchanges"
         aside={data && <span className="result-count">{sorted.length} total</span>}
       />
-      {loading && <Spinner />}
+      {loading && <Skeleton count={3} variant="row" />}
       {error && <ErrorBox message={error} onRetry={reload} />}
       {data && sorted.length === 0 && (
         <Empty icon="⇄" title="No exchanges yet">
@@ -47,24 +62,28 @@ export default function ExchangesScreen() {
           </Link>
         </Empty>
       )}
-      {sorted.length > 0 && (
+      {!loading && sorted.length > 0 && (
         <div className="my-listings">
           {sorted.map((e) => {
             const iProposed = e.proposerId === userId
             const partner = data?.profiles.get(iProposed ? e.recipientId : e.proposerId)
             const name = partner?.displayName ?? 'Student'
-            const mine = data?.listings.get(iProposed ? e.proposerOfferListingId : e.recipientOfferListingId)
-            const theirs = data?.listings.get(iProposed ? e.recipientOfferListingId : e.proposerOfferListingId)
-            const needsMe = e.status === 'proposed' && !iProposed
+            const offer = data?.listings.get(e.offerListingId)
+            const todo = nextStep(e, userId)
             return (
-              <Link key={e.id} to={`/exchanges/${e.id}`} className={needsMe ? 'my-listing exchange-row needs-me' : 'my-listing exchange-row'}>
+              <Link
+                key={e.id}
+                to={`/exchanges/${e.id}`}
+                className={todo ? 'my-listing exchange-row needs-me' : 'my-listing exchange-row'}
+              >
                 <Avatar name={name} />
                 <div className="my-listing-main">
                   <h3>{name}</h3>
                   <p>
-                    You give {mine?.title ?? 'your skill'} ⇄ you get {theirs?.title ?? 'their skill'}
+                    {iProposed ? 'You proposed' : `${name} proposed`} ·{' '}
+                    {offer ? `${iProposed ? 'you teach' : 'they teach'} “${offer.title}”` : 'skill swap'}
                   </p>
-                  {needsMe && <p className="needs-me-note">Waiting for your answer</p>}
+                  {todo && <p className="needs-me-note">{todo}</p>}
                 </div>
                 <StatusBadge status={e.status} />
               </Link>

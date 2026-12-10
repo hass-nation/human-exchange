@@ -317,3 +317,88 @@ a.button { text-decoration: none; }
 /* pages without the hero need breathing room under the top bar */
 .page > .section-heading:first-child { margin-top: 35px; }
 .match-card .match-actions .button { width: auto; flex: 1; justify-content: space-between; }
+
+/* ---------- new components ---------- */
+.nav-link .nav-count { margin-left: 6px; color: #fff; background: #c2410c; }
+.text-button.inline { padding: 0 2px; font-size: inherit; }
+.my-listing.is-paused { opacity: .62; }
+
+.checklist { border: 1px solid #dbe8c5; background: #fbfdf6; border-radius: 13px; padding: 16px 18px; margin: -12px 0 34px; }
+.checklist-head { display: flex; justify-content: space-between; align-items: center; }
+.checklist-head .eyebrow { margin: 0; }
+.checklist-bar { height: 5px; background: #e9efdc; border-radius: 9px; margin: 10px 0 12px; overflow: hidden; }
+.checklist-bar span { display: block; height: 100%; background: #8dbb3f; border-radius: 9px; transition: width .4s; }
+.checklist ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.checklist li { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.checklist li a { color: #37551a; }
+.checklist li a:hover { text-decoration: underline; }
+.checklist li.done { color: #9a9b90; font-weight: 500; text-decoration: line-through; }
+.check { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #c9d8ae; font-size: 11px; color: #fff; flex: 0 0 auto; }
+.checklist li.done .check { background: #8dbb3f; border-color: #8dbb3f; }
+
+.skeleton { border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(90deg, #f3f2ed 0%, #fbfaf7 50%, #f3f2ed 100%); background-size: 200% 100%; animation: shimmer 1.3s ease-in-out infinite; }
+.skeleton-card { min-height: 193px; }
+.skeleton-row { min-height: 72px; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 40px)); }
+.toast { display: flex; align-items: center; gap: 10px; background: #292b24; color: #fff; border-radius: 10px; padding: 12px 12px 12px 14px; font-size: 13px; box-shadow: 0 10px 30px #1f20182e; animation: toast-in .25s ease-out; }
+.toast a { color: #fff; flex: 1; }
+.toast a:hover { text-decoration: underline; }
+.toast button { border: 0; background: transparent; color: #c9cbbf; font-size: 18px; line-height: 1; padding: 0 4px; }
+.toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: 0 0 auto; }
+@keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+.kind-switch { display: inline-flex; margin-bottom: 14px; }
+.form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.slot-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff; border-radius: 20px; padding: 7px 13px; font-size: 12px; font-weight: 600; color: #62645a; cursor: pointer; }
+.slot-pill input { position: absolute; opacity: 0; pointer-events: none; }
+.slot-pill.selected { border-color: #9cc25a; background: #f1f7e4; color: #37551a; }
+.slot-pill:has(input:focus-visible) { outline: 3px solid #adc77d; outline-offset: 2px; }
+
+.live-pill { font-size: 11px; font-weight: 700; border-radius: 20px; padding: 3px 9px; }
+.live-live { color: #37551a; background: #edf5dc; }
+.live-live::before { content: '● '; color: #6fa52c; }
+.live-connecting, .live-reconnecting { color: #8a5a00; background: #fbf0dc; }
+.chat-head .hint { margin-left: auto; }
+.quick-replies { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-replies .pill { background: #f4f3ef; }
+.quick-replies .pill:hover:not(:disabled) { background: #edf5dc; color: #37551a; }
+
+/* ---------- legibility: nothing under 10px; body copy 12px+ ---------- */
+.nav-link { font-size: 14px; }
+.eyebrow { font-size: 11px; }
+.welcome-copy { font-size: 15px; }
+.stats-row span { font-size: 12px; }
+.result-count, .filter-select, .filter-select select, .pill, .text-button, .notice { font-size: 12px; }
+.type-badge, .status, .match-score { font-size: 10.5px; }
+.category-label { font-size: 11px; }
+.listing-card h3 { font-size: 16px; }
+.tag { font-size: 11px; }
+.card-meta { font-size: 11px; }
+.person strong { font-size: 12px; }
+.person small, .availability { font-size: 10.5px; }
+.match-person h3 { font-size: 17px; }
+.match-person p, .match-bio { font-size: 12px; }
+.leg-label { font-size: 10px; }
+.swap-leg strong { font-size: 14px; }
+.swap-leg > span:last-child { font-size: 11.5px; }
+.match-reasons span { font-size: 12.5px; color: #5f6057; }
+.reasons-title { font-size: 11px !important; }
+.form-intro h3 { font-size: 16px; }
+.form-intro p, .form-grid label, .slot-field legend, .check-label { font-size: 12px; }
+.form-grid input, .form-grid select { font-size: 13px; height: 40px; }
+.form-actions > span, .footer { font-size: 11.5px; }
+.my-listing h3 { font-size: 14px; }
+.my-listing p { font-size: 12px; }
+.empty-state p { font-size: 13.5px; }
+.matching-note { font-size: 12px; }
+
+@media (max-width: 620px) {
+  .form-pair { grid-template-columns: 1fr; }
+  .chat-head .hint { margin-left: 0; width: 100%; }
+  .toasts { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+  .checklist ol { flex-direction: column; }
+}

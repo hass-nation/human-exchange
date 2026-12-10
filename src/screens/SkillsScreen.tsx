@@ -6,22 +6,30 @@ import {
   KindBadge,
   Notice,
   SectionHeading,
-  Spinner,
+  Skeleton,
   Tags,
+  availabilityText,
   listingSummary,
   useLoad,
+  useTitle,
 } from '../components/ui'
-import { createListing, listMyListings, setListingStatus } from '../lib/data'
+import { createListing, listMyListings, normalizeTags, setListingStatus } from '../lib/data'
 import { demoScriptFor } from '../lib/demo'
+import { useLive } from '../lib/live'
 import { useSession } from '../lib/session'
-import type { DeliveryMode, Listing, ListingKind } from '../lib/types'
-import { AVAILABILITY_SLOTS, CATEGORIES, DELIVERY_LABELS } from '../lib/types'
+import type { Availability, Category, DeliveryMode, Listing, ListingKind } from '../lib/types'
+import { AVAILABILITY, CATEGORIES, DELIVERY_LABELS, LIMITS, SESSION_LENGTHS } from '../lib/types'
 
 export default function SkillsScreen() {
+  useTitle('My listings')
   const { session } = useSession()
+  const { refresh } = useLive()
   const [params, setParams] = useSearchParams()
   const { data, error, loading, reload } = useLoad(listMyListings, [])
-  const [showForm, setShowForm] = useState(params.get('new') === '1')
+  const requested = params.get('new')
+  const [formKind, setFormKind] = useState<ListingKind | null>(
+    requested === 'offer' || requested === 'request' ? requested : null,
+  )
   const [notice, setNotice] = useState<string | null>(null)
   const [demoBusy, setDemoBusy] = useState(false)
   const [demoError, setDemoError] = useState<string | null>(null)
@@ -31,7 +39,7 @@ export default function SkillsScreen() {
   const hasRequest = data?.some((l) => l.kind === 'request' && l.status === 'active')
 
   function closeForm() {
-    setShowForm(false)
+    setFormKind(null)
     if (params.has('new')) setParams({}, { replace: true })
   }
 
@@ -41,8 +49,9 @@ export default function SkillsScreen() {
     setDemoError(null)
     try {
       for (const l of script) await createListing(l)
-      setNotice('Sample listings posted. Your reciprocal matches are ready.')
+      setNotice('Sample listings posted.')
       await reload()
+      refresh()
     } catch (e) {
       setDemoError((e as Error).message)
     } finally {
@@ -56,29 +65,40 @@ export default function SkillsScreen() {
         eyebrow="Your contribution to the community"
         title="My listings"
         aside={
-          <button className="button button-dark" onClick={() => (showForm ? closeForm() : setShowForm(true))}>
-            {showForm ? 'Close form' : '＋ Add a skill'}
+          <button
+            className="button button-dark"
+            onClick={() => (formKind ? closeForm() : setFormKind('offer'))}
+          >
+            {formKind ? 'Close form' : '＋ Add a skill'}
           </button>
         }
       />
 
       {notice && (
         <Notice onDismiss={() => setNotice(null)}>
-          {notice} {hasOffer && hasRequest && <Link to="/matches">See matches →</Link>}
+          {notice}{' '}
+          {hasOffer && hasRequest ? (
+            <Link to="/matches">See your matches →</Link>
+          ) : (
+            'Add both an offer and a request to get matches.'
+          )}
         </Notice>
       )}
 
-      {showForm && (
+      {formKind && (
         <ListingForm
+          key={formKind}
+          initialKind={formKind}
           onCreated={(l) => {
             closeForm()
             setNotice(`“${l.title}” is live on the board.`)
             void reload()
+            refresh()
           }}
         />
       )}
 
-      {loading && <Spinner />}
+      {loading && <Skeleton count={2} variant="row" />}
       {error && <ErrorBox message={error} onRetry={reload} />}
 
       {data && data.length > 0 && (
@@ -86,21 +106,34 @@ export default function SkillsScreen() {
           {!(hasOffer && hasRequest) && (
             <p className="matching-note left">
               Matches need at least one live <strong>offer</strong> and one live{' '}
-              <strong>request</strong>.
+              <strong>request</strong>.{' '}
+              <button
+                className="text-button inline"
+                onClick={() => setFormKind(hasOffer ? 'request' : 'offer')}
+              >
+                Add {hasOffer ? 'a request' : 'an offer'} →
+              </button>
             </p>
           )}
           <div className="my-listings">
             {data.map((l) => (
-              <MyListing key={l.id} listing={l} onChange={reload} />
+              <MyListing
+                key={l.id}
+                listing={l}
+                onChange={() => {
+                  void reload()
+                  refresh()
+                }}
+              />
             ))}
           </div>
         </>
       )}
 
-      {data && data.length === 0 && (
+      {data && data.length === 0 && !formKind && (
         <Empty compact title="Your skills make this work">
           <p>Post an offer and a request to unlock reciprocal matches.</p>
-          <button className="button button-dark" onClick={() => setShowForm(true)}>
+          <button className="button button-dark" onClick={() => setFormKind('offer')}>
             ＋ Create your first listing
           </button>
           {script && (
@@ -134,11 +167,13 @@ function MyListing({ listing, onChange }: { listing: Listing; onChange: () => vo
   }
 
   return (
-    <article className="my-listing">
+    <article className={live ? 'my-listing' : 'my-listing is-paused'}>
       <KindBadge kind={listing.kind} short />
       <div className="my-listing-main">
         <h3>{listing.title}</h3>
-        <p>{listingSummary(listing)}</p>
+        <p>
+          {listingSummary(listing)} · {availabilityText(listing)}
+        </p>
         <Tags tags={listing.tags} />
         {error && <ErrorBox message={error} />}
       </div>
@@ -146,30 +181,46 @@ function MyListing({ listing, onChange }: { listing: Listing; onChange: () => vo
         {live ? 'Live' : 'Paused'}
       </span>
       <button className="text-button" onClick={toggle} disabled={busy}>
-        {live ? 'Pause' : 'Reactivate'}
+        {busy ? '…' : live ? 'Pause' : 'Reactivate'}
       </button>
     </article>
   )
 }
 
-const SESSION_LENGTHS = [15, 30, 45, 60, 90]
+export function validateListing(v: { title: string; tags: string[] }): string[] {
+  const e: string[] = []
+  const title = v.title.trim()
+  if (title.length < LIMITS.titleMin) e.push(`Give it a short title (at least ${LIMITS.titleMin} characters).`)
+  if (title.length > LIMITS.title) e.push(`Keep the title under ${LIMITS.title} characters.`)
+  const tags = normalizeTags(v.tags)
+  if (tags.length > LIMITS.tags) e.push(`Use at most ${LIMITS.tags} tags.`)
+  if (tags.some((t) => t.length > LIMITS.tag)) e.push(`Each tag must be ${LIMITS.tag} characters or fewer.`)
+  return e
+}
 
-function ListingForm({ onCreated }: { onCreated: (l: Listing) => void }) {
-  const [kind, setKind] = useState<ListingKind>('offer')
+function ListingForm({
+  initialKind,
+  onCreated,
+}: {
+  initialKind: ListingKind
+  onCreated: (l: Listing) => void
+}) {
+  const [kind, setKind] = useState<ListingKind>(initialKind)
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState<string>(CATEGORIES[0])
+  const [category, setCategory] = useState<Category>('coding')
   const [tags, setTags] = useState('')
-  const [slots, setSlots] = useState<string[]>([])
-  const [minutes, setMinutes] = useState(30)
+  const [availability, setAvailability] = useState<Availability>('weekday_evening')
+  const [minutes, setMinutes] = useState(45)
   const [delivery, setDelivery] = useState<DeliveryMode>('either')
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
 
+  const tagList = tags.split(',')
+  const tagCount = normalizeTags(tagList).length
+
   async function submit(ev: FormEvent) {
     ev.preventDefault()
-    const v: string[] = []
-    if (title.trim().length < 3) v.push('Give it a short title (at least 3 characters).')
-    if (slots.length === 0) v.push('Pick at least one time you are usually free.')
+    const v = validateListing({ title, tags: tagList })
     setErrors(v)
     if (v.length) return
     setBusy(true)
@@ -179,13 +230,14 @@ function ListingForm({ onCreated }: { onCreated: (l: Listing) => void }) {
           kind,
           title,
           category,
-          tags: tags.split(','),
-          availabilitySlots: slots,
+          tags: tagList,
+          availability,
           sessionMinutes: minutes,
           deliveryMode: delivery,
         }),
       )
     } catch (e) {
+      // Keep the form filled so nothing typed is lost.
       setErrors([(e as Error).message])
     } finally {
       setBusy(false)
@@ -201,70 +253,85 @@ function ListingForm({ onCreated }: { onCreated: (l: Listing) => void }) {
           <p>Keep it specific so the right person can find you.</p>
         </div>
       </div>
+      <div className="filter-pills kind-switch" role="radiogroup" aria-label="Listing type">
+        {(['offer', 'request'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={kind === k}
+            className={kind === k ? 'pill selected' : 'pill'}
+            onClick={() => setKind(k)}
+          >
+            {k === 'offer' ? 'I can teach' : 'I want to learn'}
+          </button>
+        ))}
+      </div>
       <div className="form-grid">
-        <label>
-          I'm here to
-          <select value={kind} onChange={(e) => setKind(e.target.value as ListingKind)}>
-            <option value="offer">Teach a skill</option>
-            <option value="request">Learn a skill</option>
-          </select>
-        </label>
         <label>
           Skill title
           <input
             autoFocus
             value={title}
-            maxLength={60}
+            maxLength={LIMITS.title}
             placeholder={kind === 'offer' ? 'e.g. Python for beginners' : 'e.g. CV feedback'}
-            aria-invalid={errors.length > 0 && title.trim().length < 3}
+            aria-invalid={errors.length > 0 && title.trim().length < LIMITS.titleMin}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
         <label>
           Category
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <select value={category} onChange={(e) => setCategory(e.target.value as Category)}>
             {CATEGORIES.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Tags (comma-separated)
-          <input value={tags} placeholder="python, debugging, beginner" onChange={(e) => setTags(e.target.value)} />
-        </label>
-        <label>
-          Session length
-          <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
-            {SESSION_LENGTHS.map((m) => (
-              <option key={m} value={m}>
-                {m} minutes
+              <option key={c.id} value={c.id}>
+                {c.label}
               </option>
             ))}
           </select>
         </label>
         <label>
-          Format
-          <select value={delivery} onChange={(e) => setDelivery(e.target.value as DeliveryMode)}>
-            {(Object.keys(DELIVERY_LABELS) as DeliveryMode[]).map((m) => (
-              <option key={m} value={m}>
-                {DELIVERY_LABELS[m]}
-              </option>
-            ))}
-          </select>
+          Tags ({tagCount}/{LIMITS.tags}, comma-separated)
+          <input
+            value={tags}
+            placeholder="python, debugging, beginner"
+            aria-invalid={tagCount > LIMITS.tags}
+            onChange={(e) => setTags(e.target.value)}
+          />
         </label>
+        <div className="form-pair">
+          <label>
+            Session length
+            <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+              {SESSION_LENGTHS.map((m) => (
+                <option key={m} value={m}>
+                  {m} minutes
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Format
+            <select value={delivery} onChange={(e) => setDelivery(e.target.value as DeliveryMode)}>
+              {(Object.keys(DELIVERY_LABELS) as DeliveryMode[]).map((m) => (
+                <option key={m} value={m}>
+                  {DELIVERY_LABELS[m]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
       <fieldset className="slot-field">
         <legend>When are you usually free?</legend>
-        {AVAILABILITY_SLOTS.map((s) => (
-          <label key={s.id} className="check-label">
+        {AVAILABILITY.map((a) => (
+          <label key={a.id} className={availability === a.id ? 'slot-pill selected' : 'slot-pill'}>
             <input
-              type="checkbox"
-              checked={slots.includes(s.id)}
-              onChange={(e) =>
-                setSlots(e.target.checked ? [...slots, s.id] : slots.filter((x) => x !== s.id))
-              }
+              type="radio"
+              name="availability"
+              checked={availability === a.id}
+              onChange={() => setAvailability(a.id)}
             />
-            {s.label}
+            {a.label}
           </label>
         ))}
       </fieldset>

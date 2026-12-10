@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { initials } from '../lib/demo'
 import type { ExchangeStatus, Listing } from '../lib/types'
-import { DELIVERY_LABELS, STATUS_LABELS, slotLabel } from '../lib/types'
+import { DELIVERY_LABELS, STATUS_LABELS, availabilityLabel, categoryLabel } from '../lib/types'
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return (
@@ -111,11 +111,29 @@ export function Tags({ tags }: { tags: readonly string[] }) {
 }
 
 export function listingSummary(l: Listing) {
-  return `${l.category} · ${l.sessionMinutes} min · ${DELIVERY_LABELS[l.deliveryMode]}`
+  return `${categoryLabel(l.category)} · ${l.sessionMinutes} min · ${DELIVERY_LABELS[l.deliveryMode]}`
 }
 
-export function slotsShort(slots: readonly string[]) {
-  return slots.map(slotLabel).join(' · ')
+export function availabilityText(l: Listing) {
+  return availabilityLabel(l.availability)
+}
+
+/** Placeholder cards while a list loads (keeps layout stable). */
+export function Skeleton({ count = 3, variant = 'card' }: { count?: number; variant?: 'card' | 'row' }) {
+  return (
+    <div className={variant === 'card' ? 'listing-grid' : 'my-listings'} aria-busy="true" aria-label="Loading">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className={`skeleton skeleton-${variant}`} />
+      ))}
+    </div>
+  )
+}
+
+/** Sets the browser tab title for a screen. */
+export function useTitle(title: string) {
+  useEffect(() => {
+    document.title = title ? `${title} · Human Exchange` : 'Human Exchange'
+  }, [title])
 }
 
 /** Small async loader with loading/error/reload, so every screen handles all three. */
