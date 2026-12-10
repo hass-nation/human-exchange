@@ -1,48 +1,23 @@
-# Human Exchange — data contract (v1, locked)
+# Human Exchange — data contract (v2, matches `main`)
 
-This file is the single source of truth for the database, the RPCs, and the
-frontend data access. Every workstream builds against these names. Do not invent
-fields. If something here must change, change this file first.
+Source of truth for the database. It matches the README data model, the shared
+matching contract, and `docs/frontend-contract.md` (which records exactly what
+`src/lib/data.ts` reads and writes). If something must change, change this file
+and `docs/frontend-contract.md` first.
 
-Owner: Freebuff (schema, RLS, realtime). Consumer: Claude (UI) and Codex
-(integration).
+**v2 changed the v1 model:** the UI writes tables directly with the anon key, so
+there are no exchange RPCs. An exchange now links **four listings** (an offer and
+a request from each student), and listings store `availability_slots text[]`.
 
 ## Ground rules
 
-- Database: Supabase Postgres, schema `public`. Auth: Supabase Auth (`auth.users`).
-- Nothing here stores email, phone numbers, or exact addresses.
-- All client access goes through the anon/publishable key. RLS is the only
-  authorization boundary. No service-role key in the frontend.
-- Status and enum-like columns use `text` + `CHECK` constraints (easy to extend,
-  readable in errors). Allowed values are listed below and must match the
-  TypeScript unions in `docs/FRONTEND_CONTRACT.md`.
-- Timestamps are `timestamptz`, default `now()`, not null.
-- `updated_at` is maintained by a trigger (`public.touch_updated_at()`), never by
-  the client.
-- Helper predicates used inside policies are `security definer`, `stable`, and
-  pin `search_path = ''` with fully qualified names.
-- "Verified student" is **not** implemented in v1. There is no verified column
-  and the UI must not show a verified badge.
-
-## Categories
-
-One fixed list, used by listings and by the matchmaker:
-
-```
-coding, maths, languages, writing, design, music, science, career, study_skills, other
-```
-
-## Enumerated values
-
-| Field | Values |
-|---|---|
-| `listings.kind` | `offer`, `request` |
-| `listings.status` | `active`, `paused`, `archived` |
-| `listings.availability` | `weekday_day`, `weekday_evening`, `weekend`, `flexible` |
-| `listings.delivery_mode` | `remote`, `in_person`, `either` |
-| `listings.session_minutes` | `30`, `45`, `60`, `90` |
-| `profiles.remote_preference` | `remote`, `in_person`, `either` |
-| `exchanges.status` | `proposed`, `accepted`, `declined`, `cancelled`, `completed` |
+- Supabase Postgres, schema `public`. Auth via Supabase Auth (`auth.users`).
+- No email, phone, or exact address is stored in `public`.
+- RLS is the authorization boundary. Frontend checks are UX only.
+- Enum-like columns use `text` + `CHECK`.
+- `updated_at` is maintained by `public.touch_updated_at()`.
+- Helper predicates are `security definer`, `stable`, `search_path = ''`.
+- There is no student verification. No verified column, no badge.
 
 ## Tables
 
@@ -50,159 +25,127 @@ coding, maths, languages, writing, design, music, science, career, study_skills,
 
 | Column | Type | Rules |
 |---|---|---|
-| `id` | `uuid` | PK, `references auth.users(id) on delete cascade` |
-| `display_name` | `text` | not null, trimmed length 1..60 |
-| `bio` | `text` | not null default `''`, length <= 500 |
-| `campus_label` | `text` | null allowed, length <= 80 (broad label, e.g. "North Campus") |
-| `remote_preference` | `text` | not null default `'either'`, one of the values above |
-| `created_at` | `timestamptz` | not null default `now()` |
-| `updated_at` | `timestamptz` | not null default `now()`, trigger-maintained |
+| `id` | uuid | PK, `references auth.users(id) on delete cascade` |
+| `display_name` | text | not null, trimmed 1..40 |
+| `bio` | text | not null default `''`, <= 280 |
+| `campus_label` | text | null, <= 80 |
+| `remote_preference` | text | not null default `'either'`, `remote`/`in_person`/`either` |
+| `interests` | text[] | not null default `'{}'`, at most 8, each 1..32 chars |
+| `created_at`, `updated_at` | timestamptz | not null, trigger-maintained |
 
-A profile row is created automatically for every new `auth.users` row by an
-`after insert` trigger on `auth.users` (display name falls back to the part of
-the email before `@`, or `'Student'`). The client may also upsert its own row.
+An `after insert` trigger on `auth.users` creates the profile row (display name
+from the email local part, fallback `'Student'`). The client may upsert its own
+row during onboarding.
 
 ### `public.listings`
 
 | Column | Type | Rules |
 |---|---|---|
-| `id` | `uuid` | PK default `gen_random_uuid()` |
-| `owner_id` | `uuid` | not null, `references public.profiles(id) on delete cascade` |
-| `kind` | `text` | not null, `offer` or `request` |
-| `title` | `text` | not null, trimmed length 3..120 |
-| `category` | `text` | not null, one of the categories |
-| `tags` | `text[]` | not null default `'{}'`, at most 8 tags, each 1..32 chars, lower-cased |
-| `availability` | `text` | not null default `'flexible'` |
-| `session_minutes` | `integer` | not null default `60` |
-| `delivery_mode` | `text` | not null default `'either'` |
-| `status` | `text` | not null default `'active'` |
-| `created_at` / `updated_at` | `timestamptz` | as above |
+| `id` | uuid | PK default `gen_random_uuid()` |
+| `owner_id` | uuid | not null, `references profiles(id) on delete cascade` |
+| `kind` | text | not null, `offer` or `request` |
+| `title` | text | not null, trimmed 3..60 |
+| `category` | text | not null, free text, trimmed 1..40 (the UI suggests Programming, Careers, Languages, Maths, Writing, Design, Music, Study skills) |
+| `tags` | text[] | not null default `'{}'`, at most 8, each 1..32 chars, lower-case |
+| `availability_slots` | text[] | not null, 1..4 values from `weekday-morning`, `weekday-afternoon`, `weekday-evening`, `weekend` |
+| `session_minutes` | integer | not null default 60, in `15,30,45,60,90` |
+| `delivery_mode` | text | not null default `'either'`, `remote`/`in_person`/`either` |
+| `status` | text | not null default `'active'`, `active`/`paused`/`archived` |
+| `created_at`, `updated_at` | timestamptz | not null, trigger-maintained |
 
-Constraints and indexes:
+Constraints need a helper, because a CHECK cannot call `unnest`:
+`public.tags_are_valid(text[])` and `public.slots_are_valid(text[])`, both
+immutable, used by the CHECKs.
 
-- `check (array_length(tags, 1) is null or array_length(tags, 1) <= 8)`
-- index on `(owner_id, kind)`, index on `(status, category)`, GIN index on `tags`.
+Indexes: `(owner_id, kind)`, `(status, category)`, GIN on `tags`, GIN on
+`availability_slots`.
 
 ### `public.exchanges`
 
 | Column | Type | Rules |
 |---|---|---|
-| `id` | `uuid` | PK default `gen_random_uuid()` |
-| `offer_listing_id` | `uuid` | not null, `references public.listings(id) on delete restrict` |
-| `request_listing_id` | `uuid` | not null, `references public.listings(id) on delete restrict` |
-| `proposer_id` | `uuid` | not null, `references public.profiles(id)` |
-| `recipient_id` | `uuid` | not null, `references public.profiles(id)` |
-| `status` | `text` | not null default `'proposed'` |
-| `proposer_completed` | `boolean` | not null default `false` |
-| `recipient_completed` | `boolean` | not null default `false` |
-| `created_at` / `updated_at` | `timestamptz` | as above |
-| `responded_at` | `timestamptz` | null |
-| `completed_at` | `timestamptz` | null |
+| `id` | uuid | PK default `gen_random_uuid()` |
+| `proposer_id` | uuid | not null, `references profiles(id)` |
+| `recipient_id` | uuid | not null, `references profiles(id)` |
+| `proposer_offer_listing_id` | uuid | not null, `references listings(id) on delete restrict` |
+| `proposer_request_listing_id` | uuid | not null, same |
+| `recipient_offer_listing_id` | uuid | not null, same |
+| `recipient_request_listing_id` | uuid | not null, same |
+| `status` | text | not null default `'proposed'`, `proposed`/`accepted`/`declined`/`cancelled`/`completed` |
+| `proposer_confirmed_at` | timestamptz | null |
+| `recipient_confirmed_at` | timestamptz | null |
+| `created_at`, `updated_at` | timestamptz | not null, trigger-maintained |
 
-Rules (enforced by constraint or trigger, not only by the UI):
-
-- `check (proposer_id <> recipient_id)` — no self-matches.
-- The `offer_listing_id` row must have `kind = 'offer'`; the
-  `request_listing_id` row must have `kind = 'request'`.
-- The offer must be owned by `proposer_id`; the request must be owned by
-  `recipient_id`. (The proposer offers a skill and asks the other person for one.)
-- The two listings must have different `owner_id` values.
-- At most one live exchange per `(offer_listing_id, request_listing_id)` pair:
-  `unique index ... where status in ('proposed','accepted')`.
-- Index on `proposer_id`, `recipient_id`, and `(status)` for the inbox.
-
-### Status transitions (enforced by trigger)
-
-| From | To | Who may do it |
-|---|---|---|
-| `proposed` | `accepted` | recipient only |
-| `proposed` | `declined` | recipient only |
-| `proposed` | `cancelled` | proposer or recipient |
-| `accepted` | `cancelled` | proposer or recipient |
-| `accepted` | `completed` | system: when both completion flags are true |
-| `declined`, `cancelled`, `completed` | — | terminal, no change |
-
-- `responded_at` is set by the trigger when the recipient accepts or declines.
-- `completed_at` is set when the status becomes `completed`.
-- `proposer_completed` / `recipient_completed` can only be set from `false` to
-  `true` by the matching participant, and only while the status is `accepted`.
-- Any other change to `status`, `proposer_id`, `recipient_id`, or the listing
-  ids is rejected by the trigger (the participant columns are immutable).
-- `responded_at` and `completed_at` are written only by the trigger. A direct
-  update that tries to set either value is rejected, so the demo history cannot
-  be back-dated or forged by a participant.
-- Messages can be inserted only while the exchange is `accepted`. A completed or
-  cancelled exchange keeps its history but accepts no new messages.
-- Rows written by a trusted server-side path (no JWT, so `auth.uid()` is null —
-  the seed or the service role) skip the "who may do it" actor checks. This is
-  how `supabase/seed.sql` inserts the already-accepted demo exchange. A
-  signed-in client always has a JWT and cannot take this path; RLS is the gate
-  for it either way.
+Rules enforced by the trigger, not by the UI:
+- `proposer_id <> recipient_id`, and the four listing ids are distinct.
+- The proposer owns the two `proposer_*` listings: the offer row is kind `offer`,
+  the request row is kind `request`. The recipient owns the two `recipient_*`
+  listings, same kinds.
+- All four listings must be `active` when the exchange is created.
+- One live exchange per four-listing quartet: partial unique index on the four
+  listing ids `where status in ('proposed','accepted')`.
+- A client insert must be `proposed`, with both confirmation timestamps null.
+- Transitions: `proposed → accepted | declined` (recipient only);
+  `proposed → cancelled` (proposer, "withdraw"); `accepted → cancelled` (either);
+  `accepted → completed` only when both confirmation timestamps are non-null.
+  Terminal states are frozen.
+- Confirmation timestamps: each participant may only move their own column from
+  null to a value, only while `accepted`. The trigger overwrites the value with
+  `now()`. Nobody can set the other side's column. When both are non-null the
+  trigger sets `status = 'completed'` and `updated_at = now()`.
+- Participant and listing columns are immutable after insert.
+- A trusted server-side path (no JWT, so `auth.uid()` is null: the seed or
+  service role) skips the actor checks. A signed-in client always has a JWT.
 
 ### `public.messages`
 
 | Column | Type | Rules |
 |---|---|---|
-| `id` | `uuid` | PK default `gen_random_uuid()` |
-| `exchange_id` | `uuid` | not null, `references public.exchanges(id) on delete cascade` |
-| `sender_id` | `uuid` | not null, `references public.profiles(id)` |
-| `body` | `text` | not null, trimmed length 1..2000 |
-| `created_at` | `timestamptz` | not null default `now()` |
+| `id` | uuid | PK default `gen_random_uuid()` |
+| `exchange_id` | uuid | not null, `references exchanges(id) on delete cascade` |
+| `sender_id` | uuid | not null, `references profiles(id)` |
+| `body` | text | not null, trimmed 1..2000 |
+| `created_at` | timestamptz | not null default `now()` |
 
-Immutable after insert: no update or delete policy. Index on
+Immutable after insert. Insert only while the exchange is `accepted`. Index on
 `(exchange_id, created_at)`.
 
-## Row Level Security summary
+## Row Level Security
 
-Full allow/deny matrix lives in `docs/POLICY_MATRIX.md`. Rules to implement:
+Full matrix in `docs/POLICY_MATRIX.md`. Implement exactly:
 
-- `profiles`: signed-in users read all profiles (public fields only); insert and
-  update only `id = auth.uid()`; no delete.
-- `listings`: signed-in users read `status = 'active'` rows plus their own rows
-  of any status; insert/update/delete only where `owner_id = auth.uid()`.
-- `exchanges`: read/update only for the two participants; insert only with
-  participant checks above; never delete.
-- `messages`: read for the two participants of the exchange; insert only by the
-  participant who is the sender, and only while the exchange is `accepted`.
+- `anon`: no access to any table or the view.
+- `profiles`: authenticated read all; insert/update only `id = auth.uid()`;
+  no delete.
+- `listings`: authenticated read rows that are `active`, **or** their own (any
+  status), **or** referenced by an exchange they take part in (so a paused
+  listing in an accepted swap stays visible to both participants). Insert,
+  update, delete only where `owner_id = auth.uid()`.
+- `exchanges`: read/update only participants; insert only with
+  `proposer_id = auth.uid()` and a valid quartet; no delete.
+- `messages`: read only for participants; insert only with
+  `sender_id = auth.uid()`, by a participant, into an `accepted` exchange; no
+  update or delete.
+- Helpers: `is_exchange_participant(uuid)`,
+  `is_listing_in_my_exchange(uuid)`, `can_propose_exchange(four ids, recipient)`.
+  The last one must not recurse into the exchanges policy; it reads listings and
+  takes the actor from `auth.uid()`.
 
-## RPCs (the only supported write path for exchanges)
+## Discovery view
 
-All are `public`, callable by `authenticated`, `security definer`,
-`search_path = ''`, and raise a clear Postgres error when the caller is not
-allowed. They take the acting user from `auth.uid()`, never from a parameter.
-
-| Function | Returns | Behaviour |
-|---|---|---|
-| `propose_exchange(p_offer_listing_id uuid, p_request_listing_id uuid)` | `uuid` (exchange id) | Validates the pair (kinds, ownership, different owners, both listings active), sets `proposer_id = auth.uid()`, inserts as `proposed`. Raises if a live exchange already exists for the pair. |
-| `respond_to_exchange(p_exchange_id uuid, p_accept boolean)` | `public.exchanges` | Recipient only, only from `proposed`. Sets `accepted` or `declined` and `responded_at`. |
-| `cancel_exchange(p_exchange_id uuid)` | `public.exchanges` | Either participant, only from `proposed` or `accepted`. |
-| `confirm_exchange_completion(p_exchange_id uuid)` | `public.exchanges` | Either participant, only from `accepted`. Sets the caller's completion flag; when both flags are true the status becomes `completed` and `completed_at` is set. |
-
-Reads are plain `select` under RLS. No RPC is needed to read.
-
-## Discovery read model
-
-`public.discovery_listings` — a view (`security_invoker = true`) with columns:
-
+`public.discovery_listings` (`security_invoker = true`):
 `id`, `owner_id`, `owner_display_name`, `owner_bio`, `owner_campus_label`,
-`owner_remote_preference`, `kind`, `title`, `category`, `tags`, `availability`,
-`session_minutes`, `delivery_mode`, `created_at`.
-
-It exposes only `status = 'active'` listings joined to the profile fields that
-are public to signed-in users. The deterministic matchmaker in the frontend
-reads this view.
+`owner_remote_preference`, `kind`, `title`, `category`, `tags`,
+`availability_slots`, `session_minutes`, `delivery_mode`, `created_at`.
+Active listings only, public profile fields only.
 
 ## Realtime
 
-- `messages` and `exchanges` are added to the `supabase_realtime` publication.
-- Realtime Postgres Changes respects the SELECT policies above, so a third
-  account receives no rows and can subscribe but never sees data.
-- Clients subscribe with
-  `filter: exchange_id=eq.<id>` and no `REPLICA IDENTITY` tricks; `messages`
-  uses the default primary-key identity.
-- No client-side broadcast channels are used in v1.
+`messages` and `exchanges` in the `supabase_realtime` publication. Realtime
+Postgres Changes applies the caller's SELECT policy. `exchanges` needs
+`replica identity full` so UPDATE payloads carry the status.
 
-## File ownership (do not cross)
+## File ownership
 
 | Path | Workstream |
 |---|---|
@@ -211,4 +154,4 @@ reads this view.
 | `supabase/migrations/0003_realtime.sql`, `docs/REALTIME.md` | realtime |
 | `supabase/seed.sql`, `docs/DEMO_ACCOUNTS.md` | seed |
 | `tests/rls_check.sql`, `scripts/verify-rls.sh`, `docs/VERIFY.md` | verification |
-| `docs/FRONTEND_CONTRACT.md`, `docs/SETUP.md`, `supabase/config.toml`, `.env.example` | docs/config |
+| `docs/FRONTEND_CONTRACT.md`, `docs/SETUP.md` | frontend notes and setup |

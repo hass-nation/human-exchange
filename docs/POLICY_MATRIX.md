@@ -1,154 +1,126 @@
-# Human Exchange — RLS allow/deny matrix
+# Row Level Security — allow/deny matrix (contract v2)
 
-Scope: `supabase/migrations/0002_rls.sql`. This document is the reviewer-facing
-proof that the four exposed tables follow the contract in `docs/CONTRACT.md`.
+Companion to `supabase/migrations/0002_rls.sql`. It describes what the database
+allows a caller to do, whatever the UI shows. Policies decide rows; grants decide
+which verbs exist at all. `anon` has no table or view grant anywhere.
 
-Short version: **RLS is the authorization boundary.** The React app also hides
-buttons, but a caller with the anon/publishable key can talk to PostgREST
-directly, and every table below still denies what it should deny.
+Roles in the matrix:
 
-## Roles in the matrix
+- `anon` — signed out, anon/publishable key only.
+- `auth owner` — signed in, owns the row.
+- `auth counterpart` — signed in, the other participant of that exchange.
+- `auth third` — signed in, part of neither side.
+- `service_role` — server key. Bypasses RLS by design. Never shipped to a browser.
 
-| Name | What it means |
-|---|---|
-| `anon` | Visitor with the anon key and no session. |
-| `auth owner` | Signed-in user who owns the row (profile, listing, or exchange participant). |
-| `auth counterpart` | Signed-in user who is the other participant of an exchange. |
-| `auth third` | Signed-in user who is not a participant and owns nothing here. |
-| `service_role` | Server key. Bypasses RLS. Never shipped to the browser. |
+## Helper predicates
 
-`authenticated` is the Postgres role for every signed-in user; ownership is
-decided by `auth.uid()` inside the policy, not by a database role.
+| Function | Answers | Why it exists |
+|---|---|---|
+| `is_exchange_participant(exchange_id)` | Is the caller proposer or recipient? | Chat read gate; reused by tests. Queries `exchanges`, not `messages`. |
+| `is_listing_in_my_exchange(listing_id)` | Is this listing one of the four in an exchange I am part of? | Lets a participant keep reading a counterpart's listing after it is paused. Queries `exchanges`, never `listings`, so the listings policy does not recurse. |
+| `can_message_in_exchange(exchange_id)` | Participant **and** status `accepted`? | Chat write gate. Checks `accepted`, so a proposed, declined or completed swap accepts no new messages. |
+| `can_propose_exchange(4 listing ids, recipient_id)` | Is this a valid quartet the caller may propose? | Second gate for a direct insert. Verifies the caller is not the recipient, the ids are distinct, and each listing is owned by the right side with the right kind and status. |
 
-## `public.profiles`
+All four are `security definer`, `stable`, `search_path = ''`, revoked from
+`anon`, granted to `authenticated`. Because they run as the owner, the caller's
+own row visibility cannot widen an answer.
 
-Policy names: `profiles_select_signed_in`, `profiles_insert_self`,
-`profiles_update_self`.
+## `profiles`
 
-| Role | SELECT | INSERT | UPDATE | DELETE |
-|---|---|---|---|---|
-| `anon` | Deny — no grant, no policy | Deny — no grant | Deny — no grant | Deny — no grant |
-| `auth owner` | Allow — any signed-in student can be discovered | Allow — `id = auth.uid()` | Allow — `id = auth.uid()`, and the id cannot change | Deny — no policy for DELETE |
-| `auth counterpart` | Allow — same as any signed-in user | Deny — cannot create a profile with someone else's id | Deny — `id <> auth.uid()` | Deny — no delete policy |
-| `auth third` | Allow — this is the discovery directory | Deny | Deny | Deny |
-| `service_role` | Allow — bypasses RLS | Allow | Allow | Allow |
-
-Why read is open to signed-in users: a profile holds `display_name`, `bio`,
-`campus_label`, `remote_preference` and timestamps only. There is no email,
-phone, or exact address column to leak.
-
-## `public.listings`
-
-Policy names: `listings_select_active_or_own`, `listings_insert_own`,
-`listings_update_own`, `listings_delete_own`.
-
-| Role | SELECT | INSERT | UPDATE | DELETE |
+| Caller | Select | Insert | Update | Delete |
 |---|---|---|---|---|
 | `anon` | Deny — no grant | Deny | Deny | Deny |
-| `auth owner` | Allow — active rows plus own rows of any status | Allow — `owner_id = auth.uid()` | Allow — own rows only, owner cannot change | Allow — own rows only |
-| `auth counterpart` | Allow — but only `status = 'active'` rows | Deny — `owner_id <> auth.uid()` | Deny | Deny |
+| `auth owner` | Allow — display fields are discoverable | Allow — `id = auth.uid()` | Allow — own row only | Deny — no policy, no grant |
+| `auth counterpart` | Allow — same as any signed-in user | Deny — cannot create a row for someone else | Deny — `id <> auth.uid()` | Deny |
+| `auth third` | Allow | Deny | Deny | Deny |
+| `service_role` | Allow | Allow | Allow | Allow |
+
+No email, phone or exact location is stored, so "read all profiles" exposes no
+contact data.
+
+## `listings`
+
+| Caller | Select | Insert | Update | Delete |
+|---|---|---|---|---|
+| `anon` | Deny — no grant | Deny | Deny | Deny |
+| `auth owner` | Allow — own rows of any status | Allow — `owner_id = auth.uid()` | Allow — own row; owner cannot be changed | Allow — own row |
+| `auth counterpart` | Allow — active rows, plus listings referenced by a shared exchange (even if paused) | Deny | Deny | Deny |
 | `auth third` | Allow — active rows only | Deny | Deny | Deny |
 | `service_role` | Allow | Allow | Allow | Allow |
 
-Note: a paused or archived listing disappears from discovery for everyone except
-its owner. An owner can still read a listing that an exchange points to, because
-`owner_id = auth.uid()` matches.
+## `exchanges`
 
-## `public.exchanges`
-
-Policy names: `exchanges_select_participant`, `exchanges_insert_as_proposer`,
-`exchanges_update_participant`.
-
-| Role | SELECT | INSERT | UPDATE | DELETE |
+| Caller | Select | Insert | Update | Delete |
 |---|---|---|---|---|
-| `anon` | Deny — no grant | Deny | Deny | Deny |
-| `auth owner` (proposer) | Allow — proposer or recipient | Allow — only with `proposer_id = auth.uid()` on a valid active offer, to that recipient's active request | Allow — participants only; trigger limits which status change is legal | Deny — no delete policy, no delete grant |
-| `auth counterpart` (recipient) | Allow — the proposal is addressed to them | Deny — cannot insert as proposer for someone else's listings | Allow — accept/decline/cancel/complete, subject to the trigger | Deny |
-| `auth third` | Deny — row is invisible, a select by id returns 0 rows | Deny — cannot satisfy `proposer_id = auth.uid()` **and** own the offer listing | Deny — row is invisible to the `using` clause | Deny |
+| `anon` | Deny | Deny | Deny | Deny |
+| proposer | Allow | Allow — `proposer_id = auth.uid()` on a valid quartet, status `proposed` | Allow — lifecycle and confirmation rules apply | Deny — no policy, no grant |
+| recipient | Allow | Deny — a recipient cannot create a proposal that claims to come from the other person | Allow — accept/decline/cancel/confirm | Deny |
+| `auth third` | Deny — a select by id returns 0 rows | Deny — cannot satisfy `proposer_id = auth.uid()` | Deny — row is invisible to `using` | Deny |
+| `service_role` | Allow | Allow — inserts non-proposed states for the seed | Allow | Allow |
+
+Lifecycle rules that the trigger adds on top of RLS:
+
+- new rows from a signed-in caller: `status = 'proposed'`, no confirmations;
+- `proposed → accepted | declined`: recipient only;
+- `proposed → cancelled`: proposer only (withdraw);
+- `accepted → cancelled`: either participant;
+- `accepted → completed`: only when both confirmation timestamps are set;
+- terminal states never change;
+- participants and listing ids are immutable;
+- each confirmation column goes null → `now()`, only by its own participant, only
+  while `accepted`;
+- both confirmations set `status = 'completed'`.
+
+## `messages`
+
+| Caller | Select | Insert | Update | Delete |
+|---|---|---|---|---|
+| `anon` | Deny | Deny | Deny | Deny |
+| participant | Allow | Allow — `sender_id = auth.uid()` and exchange `accepted` | Deny — no policy, no grant | Deny |
+| `auth third` | Deny — 0 rows | Deny — fails the exchange check | Deny | Deny |
 | `service_role` | Allow | Allow | Allow | Allow |
 
-The insert policy re-checks the pair itself (`public.can_propose_exchange`), not
-only the RPC. A caller who skips `propose_exchange()` and posts a row straight to
-`/rest/v1/exchanges` is still limited to their own offer, an active offer, an
-active request owned by the named recipient, and two different people. The unique
-index on live `(offer_listing_id, request_listing_id)` pairs stops duplicates.
+## `discovery_listings` (view, `security_invoker = true`)
 
-## `public.messages`
+| Caller | Select | Write |
+|---|---|---|
+| `anon` | Deny — no grant | Deny |
+| `authenticated` | Allow — active listings only; public profile fields only | Deny — it is a view |
 
-Policy names: `messages_select_participant`, `messages_insert_participant`.
-
-| Role | SELECT | INSERT | UPDATE | DELETE |
-|---|---|---|---|---|
-| `anon` | Deny — no grant | Deny | Deny | Deny |
-| `auth owner` (participant) | Allow — participant of that exchange | Allow — `sender_id = auth.uid()` and the exchange is `accepted` | Deny — no policy, no grant | Deny — no policy, no grant |
-| `auth counterpart` | Allow — the other participant | Allow — same rule, as themselves | Deny | Deny |
-| `auth third` | Deny — `is_exchange_participant()` is false, select returns 0 rows even with the exchange id | Deny — predicate false; the foreign key alone would not stop a crafted body | Deny | Deny |
-| `service_role` | Allow | Allow | Allow | Allow |
-
-Messages are append-only by policy. Nothing in the product lets a student edit or
-delete what the other person already read.
-
-## Helper functions
-
-| Function | Why it exists |
-|---|---|
-| `is_exchange_participant(exchange_id)` | A `messages` policy that joined `exchanges` directly would re-enter the `exchanges` policies. A `security definer` predicate checks participation once, with no recursion, and its result does not depend on what the caller is allowed to see. |
-| `can_message_in_exchange(exchange_id)` | Same, plus `status = 'accepted'`. Chat is impossible before the other person accepts. |
-| `can_propose_exchange(offer_id, request_id, recipient_id)` | Lets the `exchanges` insert policy validate kinds, active status, and ownership in one statement, matching the schema trigger. |
-| `owns_listing(listing_id)` | Small reusable predicate for tests and future policies; the listings policies use the cheaper `owner_id = auth.uid()` inline. |
-
-All four are `stable`, `security definer`, `set search_path = ''`, use fully
-qualified names, and have `execute` revoked from `public` and `anon`. Only
-`authenticated` and `service_role` may call them.
-
-## What an attacker with the anon key could try, and why it fails
+## Bypass attempts and the failure each hits
 
 | Attempt | Result |
 |---|---|
-| Read `exchanges` by guessing or listing ids as a third account | `exchanges_select_participant` filters the row out; the query returns `[]`, not an error that confirms the id. |
-| Read `messages?exchange_id=eq.<guessed>` as a third account | `messages_select_participant` calls `is_exchange_participant()`, which is false. `[]`. |
-| Insert a message as another participant (`sender_id` = victim) | `messages_insert_participant` needs `sender_id = auth.uid()`; it fails. |
-| Insert a message into a `proposed` exchange | `can_message_in_exchange()` requires `accepted`; it fails. |
-| Insert an exchange with `proposer_id` = victim | The `with check` compares `proposer_id` to `auth.uid()`; it fails. |
-| Insert an exchange pairing two listings they do not own | `can_propose_exchange()` requires the actor to own the offer and the recipient to own the request; it fails. |
-| Insert an exchange that pairs a `request` in the offer slot | Kind checks in `can_propose_exchange()` and in the schema trigger both fail. |
-| Propose to themselves | `check (proposer_id <> recipient_id)` plus the policy predicate; it fails. |
-| Move `proposed` to `accepted` as the proposer | RLS lets a participant update the row, so the schema trigger is the gate: only the recipient may accept. Both levels are tested. |
-| Mark the exchange completed alone | Completion needs both `proposer_completed` and `recipient_completed`; the RPC sets only the caller's flag and the trigger flips the status. |
-| Set `responded_at` or `completed_at` directly | The exchange trigger rejects any change to these columns that it did not make itself (`22023`). |
-| Edit or delete a sent message | No update or delete policy exists, and the verbs are revoked; the statement fails. |
-| Delete an exchange to erase the record | No delete policy, no delete grant. |
-| Read another student's paused listing | `listings_select_active_or_own` allows only `active` rows to non-owners. |
-| Read profiles without signing in | `anon` has no table privilege at all; the request fails before RLS is evaluated. |
+| Read another pair's exchange by id | Policy `exchanges_select_participant` filters it; 0 rows. The UI shows "Exchange not found", which does not reveal that it exists. |
+| Read another pair's messages | `is_exchange_participant` is false; 0 rows. |
+| Send a message into another pair's chat | `can_message_in_exchange` is false; `42501` (new row violates row-level security policy). |
+| Send a message before acceptance | Same check requires `status = 'accepted'`; denied. |
+| Send a message as another participant | `sender_id = auth.uid()` fails; denied. |
+| Propose as someone else | `proposer_id = auth.uid()` fails; `42501`. |
+| Propose a swap with a listing you do not own | `can_propose_exchange` fails; `42501`. |
+| Propose the same listing for both sides, or with a wrong kind | Predicate requires four distinct ids, correct owners and kinds; denied. Plus the trigger repeats the checks with a clear message. |
+| Propose to yourself | `proposer_id <> recipient_id`; denied. |
+| Create an exchange already `accepted` or `completed` | Trigger rejects a client insert that is not `proposed` (`22023`). |
+| Accept your own proposal | Trigger: only the recipient may accept (`42501`). |
+| Set the other side's confirmation timestamp | Trigger: each caller owns only their own column (`42501`). |
+| Mark the exchange completed alone | Completion needs both timestamps; a lone `status = 'completed'` is rejected (`22023`). |
+| Back-date `proposer_confirmed_at` | The trigger overwrites the value with `now()`. |
+| Update another student's profile or listing | Row is invisible to the `using` clause; 0 rows updated. |
+| Move an exchange to a different participant or listing | Trigger rejects the immutable columns (`22023`). |
+| Pause a listing that is part of a live swap | The owner may do this, but `is_listing_in_my_exchange` keeps it readable to both participants, and the swap itself is not deleted. |
+| Read a paused listing you are not in a swap with | `status = 'active'` fails and neither ownership condition matches; 0 rows. |
+| Chat after the swap is completed | `can_message_in_exchange` requires `accepted`; denied. History stays readable. |
+| Delete a profile, exchange or message | No delete policy and no grant; denied. |
 
-## How the third-account check proves privacy
+## Where the third-account check proves this
 
-`tests/rls_check.sql` runs as three real `auth.users` rows (Aisha, Maya, and a
-third student, Sam) and asserts, inside a transaction that is rolled back:
+`tests/rls_check.sql` signs in as the third demo account with the
+`authenticated` role and its own JWT claims, then reads the Aisha–Maya exchange
+and its messages. It asserts 0 rows, asserts that the participants do get the
+rows, and asserts that the third account cannot insert, accept, cancel or
+confirm. It repeats the read checks as `anon` and rolls everything back.
 
-1. Aisha and Maya can each read the exchange and both messages.
-2. Sam, signed in with the `authenticated` role and Sam's `auth.uid()`,
-   receives **zero** rows from `public.exchanges` for that exchange id, and
-   **zero** rows from `public.messages` for that exchange id.
-3. Sam's `insert` into `messages` for that exchange is rejected.
-4. Sam's `update` and `delete` of the exchange are rejected (0 rows / no policy).
-5. `anon` cannot select from any of the four tables.
+## Not implemented
 
-The script uses `set local role authenticated` plus
-`set local request.jwt.claims = '{"sub":"<uuid>","role":"authenticated"}'`, which
-is exactly how PostgREST presents a signed-in user, so the result reflects the
-real API path and not a UI shortcut. Any failing assertion raises an exception
-and stops the run with a non-zero exit code.
-
-## Explicit non-goals
-
-- **"Verified student" is not implemented.** There is no verification column, no
-  badge, and no claim. `campus_label` is self-entered text and proves nothing.
-  The UI must not describe any account as verified.
-- RLS does not stop a user from reading data they were legitimately given. If
-  both participants can read an exchange, either of them can screenshot it.
-  That is normal for a two-party product.
-- `service_role` bypasses RLS by design. It stays server-side in scripts and
-  seeds only. A leaked `service_role` key means full database access, so it is
-  never put in `VITE_*` variables.
-- Denial of service, rate limiting, and spam throttling are outside v1.
+There is no "verified student" feature. `campus_label` is a self-entered broad
+label, not proof of enrolment, and the UI must not show a verified badge.

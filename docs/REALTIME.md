@@ -1,37 +1,62 @@
 # Realtime chat and status updates
 
-This document describes how the private exchange conversation and the exchange
-status reach the two participants. It is the client side of
-`supabase/migrations/0003_realtime.sql`.
+How private chat and exchange status reach the two participants. This is the
+client side of `supabase/migrations/0003_realtime.sql` and the v2 contract in
+`docs/CONTRACT.md`.
 
 ## What is published, and why
 
 | Table | Publication | Replica identity | Why |
 |---|---|---|---|
-| `public.messages` | yes | default (primary key) | New messages in an accepted exchange appear live. Rows are insert-only, so a key identity is enough. |
-| `public.exchanges` | yes | `full` | The recipient sees `proposed → accepted`, and both see `→ completed`, without a refresh. FULL identity sends the complete new row on UPDATE. |
-| `public.profiles`, `public.listings` | no | — | Discovery and suggestion lists are read on load. v1 does not push them. |
+| `public.messages` | yes | default (primary key) | New messages appear live. Rows are insert-only, so the key is enough. |
+| `public.exchanges` | yes | `full` | The recipient sees `proposed → accepted` and both see `→ completed` without a refresh. FULL identity sends the whole new row on UPDATE. |
+| `public.profiles`, `public.listings` | no | — | Discovery and suggestions are read on load. v2 does not push them. |
+
+An exchange row now names four listings:
+`proposer_offer_listing_id`, `proposer_request_listing_id`,
+`recipient_offer_listing_id`, `recipient_request_listing_id`, plus
+`proposer_confirmed_at` / `recipient_confirmed_at`. All of these arrive in the
+UPDATE payload because the identity is `full`.
 
 ## Why a third account sees nothing
 
 Delivery uses **Realtime Postgres Changes**, not broadcast channels. For each
-subscriber, Supabase Realtime runs the table's `SELECT` policy under that
-subscriber's JWT before it sends a change. The policies in `0002_rls.sql` allow
-reading `messages` and `exchanges` only for the two participants. So:
+subscriber, Supabase Realtime applies the table's `SELECT` policy under that
+subscriber's JWT before it sends a change. The policies allow reading `messages`
+and `exchanges` only for the two participants, so:
 
-- A third signed-in account can call `channel.subscribe()` with the same filter.
-- It receives **no** rows. The filter is applied after the RLS check.
-- Nothing is sent over the wire for rows the subscriber cannot select.
+- a third signed-in account can subscribe with the same filter and channel name;
+- it receives **no** rows;
+- nothing is sent over the wire for rows the subscriber cannot select.
 
-v1 uses no private broadcast channel, so there is no policy on
+v2 uses no private broadcast channel, so there is no policy on
 `realtime.messages` and no client-side fan-out. Do not add client broadcast
-channels for chat: they would move authorization into client code.
+channels for chat: that would move authorization into client code.
 
 ## Subscribing to new messages
 
+Payloads are database rows (snake_case). Map them with the same helper the
+history read uses, so both paths produce the same UI object.
+
 ```ts
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js'
-import type { Message } from './types' // matches docs/FRONTEND_CONTRACT.md
+import type { Message } from './types'
+
+type MessageRow = {
+  id: string
+  exchange_id: string
+  sender_id: string
+  body: string
+  created_at: string
+}
+
+const toMessage = (r: MessageRow): Message => ({
+  id: r.id,
+  exchangeId: r.exchange_id,
+  senderId: r.sender_id,
+  body: r.body,
+  createdAt: r.created_at,
+})
 
 export function subscribeToMessages(
   supabase: SupabaseClient,
@@ -39,7 +64,7 @@ export function subscribeToMessages(
   onMessage: (message: Message) => void,
 ): RealtimeChannel {
   const channel = supabase
-    .channel(`exchange:${exchangeId}`)
+    .channel(`messages:${exchangeId}`)
     .on(
       'postgres_changes',
       {
@@ -48,12 +73,11 @@ export function subscribeToMessages(
         table: 'messages',
         filter: `exchange_id=eq.${exchangeId}`,
       },
-      (payload) => onMessage(payload.new as Message),
+      (payload) => onMessage(toMessage(payload.new as MessageRow)),
     )
     .subscribe((status) => {
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        // Show a "reconnecting" hint; supabase-js retries by itself.
-        console.warn('chat realtime:', status)
+        console.warn('chat realtime:', status) // show a "reconnecting" hint
       }
     })
 
@@ -70,37 +94,38 @@ return () => {
 }
 ```
 
-## Subscribing to exchange status changes
+## Subscribing to exchange changes
+
+The app subscribes to all exchange changes and lets RLS decide which arrive.
+No `filter` is needed; a filter on `id` works too, and also delivers nothing to
+a non-participant.
 
 ```ts
-export function subscribeToExchange(
-  supabase: SupabaseClient,
-  exchangeId: string,
-  onExchange: (exchange: Exchange) => void,
-): RealtimeChannel {
-  return supabase
-    .channel(`exchange-status:${exchangeId}`)
+export function subscribeToExchanges(supabase: SupabaseClient, onChange: () => void) {
+  const channel = supabase
+    .channel(`exchanges:${crypto.randomUUID()}`)
     .on(
       'postgres_changes',
-      {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'exchanges',
-        filter: `id=eq.${exchangeId}`,
-      },
-      (payload) => onExchange(payload.new as Exchange),
+      { event: '*', schema: 'public', table: 'exchanges' },
+      () => onChange(),
     )
     .subscribe()
+  return () => {
+    void supabase.removeChannel(channel)
+  }
 }
 ```
 
-Both participants use the same code. The proposer needs it to learn that the
-proposal was accepted or declined; the recipient needs it to see the final
-`completed` state after both confirmations.
+`onChange` re-reads the inbox. Re-reading is simpler and safer than merging a
+payload: the row may have changed again between the event and the read.
+
+Both participants need this. The proposer learns that the proposal was accepted,
+declined or cancelled; both learn that the exchange became `completed` when the
+second confirmation arrives.
 
 ## Sending a message
 
-Realtime delivers; it does not write. Insert with the normal client:
+Realtime delivers; it does not write.
 
 ```ts
 const { data, error } = await supabase
@@ -110,16 +135,16 @@ const { data, error } = await supabase
   .single()
 ```
 
-The `INSERT` policy requires that `sender_id = auth.uid()`, that the caller is a
-participant of the exchange, and that the exchange status is `accepted`. If the
-insert is rejected, no event is published.
+The `INSERT` policy and the trigger require `sender_id = auth.uid()`, a
+participant of the exchange, and an exchange in `accepted`. A rejected insert
+publishes no event.
 
-Write paths for the exchange itself are the RPCs in `docs/CONTRACT.md`
-(`respond_to_exchange`, `cancel_exchange`, `confirm_exchange_completion`).
+The exchange itself is written by direct `update` from the UI (there are no RPCs
+in v2). The trigger, not the client, decides whether a transition is legal and
+sets `now()` on the confirmation timestamps and on `updated_at`. See
+`docs/FRONTEND_CONTRACT.md`.
 
 ## Load first, then subscribe
-
-Always fetch the history, then subscribe, then re-fetch once:
 
 ```ts
 const { data: history } = await supabase
@@ -129,22 +154,24 @@ const { data: history } = await supabase
   .order('created_at', { ascending: true })
 
 setMessages(history ?? [])
-const channel = subscribeToMessages(supabase, exchangeId, (m) => setMessages(appendUnique(m)))
+const channel = subscribeToMessages(supabase, exchangeId, (m) =>
+  setMessages((prev) => mergeById(prev, [m])),
+)
 ```
 
-Fetching before subscribing risks missing a message that arrives during the
-fetch. Fetching immediately after `subscribe()` resolves and merging by `id`
-closes that gap.
+Fetching before subscribing can miss a message that arrives during the fetch.
+Fetching once more after `subscribe()` resolves, and merging by `id`, closes the
+gap. Duplicates are harmless with the merge.
 
 ## Reconnects and missed rows
 
-`supabase-js` reconnects on its own and re-joins the channel. Postgres Changes
-does **not** replay what happened while the client was offline. On every
-transition back to `SUBSCRIBED` after a drop, re-fetch what was missed:
+`supabase-js` reconnects and re-joins the channel by itself. Postgres Changes
+does **not** replay what happened while the client was offline. On every return
+to `SUBSCRIBED` after a drop, re-fetch what was missed:
 
 ```ts
 function onReconnected() {
-  const since = messages.length > 0 ? messages[messages.length - 1].created_at : null
+  const since = messages.length > 0 ? messages[messages.length - 1].createdAt : null
   let query = supabase
     .from('messages')
     .select('*')
@@ -155,58 +182,49 @@ function onReconnected() {
 }
 ```
 
-Track the previous channel status in the subscribe callback so the initial
-`SUBSCRIBED` does not trigger a second full fetch.
+Track the previous channel status so the first `SUBSCRIBED` does not trigger a
+second full fetch.
 
 ## Ordering and de-duplication
 
 - Order by `created_at`, then by `id` as a stable tie-break.
-- Key the list by `id` and merge by `id`. A message can arrive twice (a push and
-  a re-fetch); the merge makes that harmless.
-- Server timestamps are set by Postgres. Do not sort by the client clock.
-- Do not assume the pushed message includes the sender's `display_name`. Either
-  join it from the profiles you already loaded, or re-fetch the row by `id`.
+- Key the list by `id` and merge by `id`.
+- Server timestamps are set by Postgres. Never sort on the client clock.
+- A pushed message does not contain the sender's display name. Join it from the
+  profiles already loaded.
 - Two messages can share a `created_at`. Never sort on time alone.
 
-## Subscribe only when the exchange is accepted
+## Subscribe only while the swap is live
 
-The chat UI opens for `accepted` and `completed` exchanges. For `proposed`,
-`declined`, and `cancelled`, show status and do not subscribe to `messages` —
-the RLS policy returns nothing anyway, and an empty channel only confuses the
-status display.
+Open chat for `accepted` exchanges and keep the history readable after
+`completed`. For `proposed`, `declined` and `cancelled`, show the status and do
+not subscribe to `messages`: the policy returns nothing anyway, and an empty
+channel only confuses the screen.
 
 ## Manual test with two browser sessions
 
-1. Run `npm run dev` and open the app in a normal window as Aisha.
-2. Open the same URL in a private window (or a second browser profile) as Maya.
-3. As Aisha, propose the reciprocal exchange to Maya.
-4. As Maya, accept. Aisha's exchange screen must move to `accepted` with no
-   refresh (this is the `exchanges` UPDATE event).
-5. Open the conversation on both screens. Send a message from Aisha. It must
-   appear in Maya's window in about a second, with the sender's own message
-   already shown by the insert response, not by the push.
-6. Send several messages quickly from both sides. Order must be the same in both
-   windows and no message may appear twice.
-7. Stop the Aisha tab's network (DevTools → Network → Offline) for a few
-   seconds, send messages from Maya, then go back online. Aisha's window must
-   fill the gap after the reconnect (the re-fetch in "Reconnects and missed
-   rows").
-8. Sign in as the third demo account (Sam) in a third window. Sam cannot open
-   the exchange. Sam's screens must not show the conversation or its messages.
+1. `npm run dev`. Open the app as Aisha in a normal window.
+2. Open the same URL in a private window as Maya.
+3. As Aisha, propose a reciprocal swap to Maya.
+4. As Maya, accept. Aisha's screen moves to `accepted` with no refresh.
+5. Open the conversation on both screens. Send a message as Aisha. It appears in
+   Maya's window within about a second.
+6. Send several messages quickly from both sides. Order matches in both windows
+   and no message appears twice.
+7. Set Aisha's tab to Offline for a few seconds, send messages as Maya, go back
+   online. Aisha's window fills the gap after the reconnect.
+8. Sign in as Sam in a third window. Sam cannot open the exchange and its screens
+   never show the conversation or its messages.
 
-For a database-level check that a non-participant cannot select the rows, run
-`tests/rls_check.sql` with `scripts/verify-rls.sh` (see `docs/VERIFY.md`). The
-manual test above checks the UI; the SQL check checks the policy.
+The SQL check for the same rule is `tests/rls_check.sql` via
+`scripts/verify-rls.sh` (see `docs/VERIFY.md`). The browser test checks the UI;
+the SQL check checks the policy.
 
-## Limits of this approach
+## Limits
 
-- No read receipts, typing indicators, or presence. Each would need
-  presence/broadcast and a new policy; out of scope for v1.
-- No notifications when the app is closed, and no mobile push. A student sees a
-  new message only while the conversation is open, or after a reload.
-- No history replay for offline periods; the client re-fetches on reconnect.
-- Delivery is at-most-once from the client's point of view, in order per
-  connection, but the merge-by-`id` step is still required.
-- The `exchanges` UPDATE event is sent to both participants only. An unrelated
-  account sees nothing, even if it guesses the exchange id.
-- A large exchange is not paginated in v1; the chat loads the full history once.
+- No read receipts, typing indicators or presence.
+- No push or notification when the app is closed.
+- No replay of offline history; the client re-fetches on reconnect.
+- No pagination: the chat loads the full history once.
+- The `exchanges` UPDATE event reaches only the two participants. An unrelated
+  account sees nothing even if it guesses the exchange id.

@@ -1,123 +1,109 @@
-# Demo accounts and demo script
+# Demo accounts and the seeded exchange
 
-All accounts, names, bios and messages below are **synthetic**. They are made-up
-students for a scripted demo. Do not describe them as real users, real adoption,
-or verified students: v1 has no student verification.
-
-The seed lives in `supabase/seed.sql` and runs automatically with
-`supabase db reset` (and on `supabase start` the first time).
+All accounts, names and messages below are **synthetic**. Nothing here is real
+adoption, real student verification, or a real exchange. The emails use the
+reserved `.example` domain, so no real mailbox receives anything.
 
 ## Accounts
 
-| Role in the demo | Sign-in email | Password | Display name | Fixed UUID |
+| Role | Display name | Email | Password | User id |
 |---|---|---|---|---|
-| Proposer | `aisha@demo.humanexchange.test` | `DemoPass123!` | Aisha | `11111111-1111-4111-8111-111111111111` |
-| Recipient | `maya@demo.humanexchange.test` | `DemoPass123!` | Maya | `22222222-2222-4222-8222-222222222222` |
-| Third account (privacy check) | `sam@demo.humanexchange.test` | `DemoPass123!` | Sam | `33333333-3333-4333-8333-333333333333` |
+| Proposer | Aisha | `aisha@demo.example` | `DemoPass123!` | `11111111-1111-4111-8111-111111111111` |
+| Recipient | Maya | `maya@demo.example` | `DemoPass123!` | `22222222-2222-4222-8222-222222222222` |
+| Third account | Sam | `sam@demo.example` | `DemoPass123!` | `33333333-3333-4333-8333-333333333333` |
 
-The credentials are demo-only and public on purpose. Never reuse this password
-on a deployed project that holds any real account.
+The sign-in screen can offer a quick switcher for these three addresses. The
+password is a public demo value for throwaway accounts only; never reuse it
+anywhere real.
+
+The seed gives these accounts listings on purpose, so the Aisha/Maya reciprocal
+match exists at first sign-in (the README asks for exactly that).
+`docs/frontend-contract.md` also describes a path where the demo switcher posts
+scripted listings when an account has none; that path is only for a fresh
+account, not for these seeded ones. Both behaviours are intentional.
 
 ## What each account has
 
-**Aisha** (North Campus, prefers either)
+**Aisha** — North Campus, prefers either. Offers *Python* (Programming,
+weekday evenings, 60 min), *Study plans* (Study skills, weekday mornings,
+30 min). Wants *CV feedback* (Careers, weekday evenings or weekends, 45 min),
+*Essay structure* (Writing, weekends, 30 min).
 
-| Kind | Listing | Category | Availability | Length |
-|---|---|---|---|---|
-| offer | Python | coding | weekday evening | 60 min, either |
-| request | CV feedback | career | weekend | 45 min, remote |
-| offer | Study plans that survive exam week | study_skills | weekday day | 30 min, remote |
+**Maya** — North Campus, prefers either. Offers *CV feedback* (Careers,
+weekday evenings or weekends, 45 min), *Figma review* (Design, weekends,
+30 min). Wants *Python help* (Programming, weekday evenings, 60 min),
+*Spanish practice* (Languages, weekday afternoons, 30 min, **paused**).
 
-**Maya** (North Campus, prefers either)
+**Sam** — Riverside Campus, remote. Offers *Statistics* (Maths, weekday
+afternoons, 45 min). Wants *Proofreading* (Writing, weekends, 30 min).
 
-| Kind | Listing | Category | Availability | Length |
-|---|---|---|---|---|
-| offer | CV feedback | career | weekend | 45 min, remote |
-| request | Python help | coding | weekday evening | 60 min, remote |
-| offer | Figma layout review before you submit | design | flexible | 30 min, remote |
-| request | Conversational Spanish practice (**paused**) | languages | flexible | 30 min, either |
+The paused Spanish listing must not appear in discovery. Its owner can still
+read it, and so can any student who shares an exchange that references it.
 
-The paused listing must not appear in discovery. If it does, the discovery
-filter is broken.
+## The seeded reciprocal match
 
-**Sam** (Riverside Campus, prefers remote)
+The Aisha/Maya swap links four listings — one offer and one request from each
+student:
 
-| Kind | Listing | Category | Availability | Length |
-|---|---|---|---|---|
-| offer | Statistics and spreadsheet basics | science | weekday day | 45 min, either |
-| request | Proofreading for essays | writing | weekend | 30 min, remote |
+| Side | Offer | Request |
+|---|---|---|
+| Aisha | `aaaaaaa1-0000-4000-8000-000000000001` — Python | `aaaaaaa1-0000-4000-8000-000000000002` — CV feedback |
+| Maya | `bbbbbbb2-0000-4000-8000-000000000001` — CV feedback | `bbbbbbb2-0000-4000-8000-000000000002` — Python help |
 
 ## Seeded exchanges
 
-| Exchange | Pair | Listing pair | Status |
+| Exchange | Participants | Status | Listing ids (proposer offer / request, recipient offer / request) |
 |---|---|---|---|
-| `ddddddd1-…-0001` | Aisha → Maya | Aisha's Python offer + Maya's Python request | `accepted`, 4 messages, no completion confirmations yet |
-| `ddddddd1-…-0002` | Sam → Aisha | Sam's statistics offer + Aisha's CV request | `proposed` |
+| `ddddddd1-0000-4000-8000-000000000001` | Aisha → Maya | `accepted` | Aisha Python, Aisha CV feedback, Maya CV feedback, Maya Python help |
+| `ddddddd1-0000-4000-8000-000000000002` | Sam → Aisha | `proposed` | Sam Statistics, Sam Proofreading, Aisha Study plans, Aisha Essay structure |
 
-Expected inboxes after the seed:
+The accepted swap has four messages from both sides. Both confirmation
+timestamps are null, so the status is still `accepted` and the two-party
+completion step can be shown live.
 
-- **Aisha** sees 2 exchanges: the accepted one with Maya, and Sam's proposal.
-- **Maya** sees 1 exchange, the accepted one with Aisha.
-- **Sam** sees 1 exchange, his proposal to Aisha.
+The seed writes the accepted row directly, with no JWT, so `auth.uid()` is null
+and the trigger's "a new exchange from a signed-in client must start as
+`proposed`" rule does not apply. A browser session can never take that path.
 
-Maya must not see Sam's proposal, and Sam must not see the Aisha–Maya exchange
-or its messages. That is the third-account privacy case.
+## Six-step demo
 
-## Six-step demo script (from the README)
+1. Sign in as **Aisha**. Her offers and requests already exist.
+2. Sign in as **Maya** in a second browser or private window.
+3. Open Matches as Aisha. The shared matcher proposes the Aisha↔Maya swap and
+   explains why: shared `python`/`cv` tags, the Programming/Careers categories,
+   the `weekday-evening` slot, and a compatible delivery mode.
+4. Aisha proposes. Maya sees the proposal in her inbox.
+5. Maya accepts. Both open the exchange and send a message; it appears live in
+   the other window.
+6. Aisha confirms completion. Maya confirms. The status becomes `completed`.
 
-1. **Aisha signs in.** `aisha@demo.humanexchange.test` / `DemoPass123!`. Her
-   profile and her offer/request pair are already there, so the screen shows the
-   products of sign-up without a slow form.
-2. **Maya signs in** in a second browser window (normal window + private
-   window). `maya@demo.humanexchange.test` / `DemoPass123!`. Her complementary
-   pair is there too.
-3. **Show the reciprocal match.** As Aisha, open the match screen. It must
-   propose Maya and explain the fit in plain words: you can teach Python, Maya
-   wants Python help and can offer CV feedback. Sam appears lower or not at all
-   because his offer is statistics, not an exact fit.
-4. **Aisha proposes, Maya accepts.** Aisha sends the proposal. In Maya's window
-   the proposal arrives; she is the recipient and only she can accept. Accept it.
-5. **They chat live.** As Maya, send a message. It appears in Aisha's window
-   without a reload.
-6. **Both confirm completion.** Each side confirms. After the second
-   confirmation the exchange status becomes `completed` and the completion time
-   is set.
+Then sign in as **Sam** and open the Aisha–Maya exchange id directly. RLS
+returns nothing and the UI shows “Exchange not found”.
 
-Then show the privacy point: sign in as Sam and open the exchange list. The
-Aisha–Maya exchange and its messages are not there. The same check runs in SQL
-through `tests/rls_check.sql`.
+## Reset
 
-The seeded Aisha–Maya exchange is already `accepted` with history. If you want
-the full loop on a clean button press, open the exchange list and use a second
-pair (for example Aisha's study-skills offer and Sam's essay request), or reset
-the data and propose again.
-
-## Reset the demo data
-
-Local Supabase:
-
-```sh
-supabase db reset          # re-applies migrations and re-runs supabase/seed.sql
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/seed.sql
 ```
 
-Hosted project, from the project root, with the database connection string:
+The file deletes the demo rows by their fixed ids in dependency order, then
+inserts them again, so the result is the same on every run. `supabase db reset`
+also runs it when `[db.seed] sql_paths = ["./seed.sql"]` is set in
+`supabase/config.toml`.
 
-```sh
-psql "$DATABASE_URL" -f supabase/seed.sql
-```
+## Expected inboxes
 
-The seed deletes every demo row by its fixed UUID before it inserts, so it is
-safe to run again. It touches only the three demo users. Flipping the
-completion flags or accepting the second proposal is also undone by a rerun.
+| Signed in as | Visible exchanges |
+|---|---|
+| Aisha | the accepted swap with Maya, and Sam's proposal |
+| Maya | the accepted swap with Aisha only |
+| Sam | his own proposal to Aisha only |
 
-## Notes for the build
+## Notes
 
-- The seed inserts the Aisha–Maya exchange directly with `status = 'accepted'`
-  so the demo has chat history. The transition trigger must allow a valid row to
-  be inserted in any status; it should only police later `update`s. Seeding runs
-  as the database owner, so RLS does not block it.
-- The seed needs `pgcrypto` (`crypt`, `gen_salt`), which Supabase enables by
-  default. If `crypt` is missing, run `create extension if not exists pgcrypto;`.
-- The demo password is hashed with bcrypt in the seed, so sign-in works through
-  the normal Supabase Auth email/password flow. Email confirmation is already
-  set, and no email is sent.
+- The seed needs `pgcrypto` for `crypt` and `gen_salt`. Supabase enables it by
+  default; if the functions are missing, run
+  `create extension if not exists pgcrypto;` first.
+- If a host blocks writes to the `auth` schema, create the three users in the
+  dashboard or Admin API with the same fixed UUIDs and emails, then run the
+  seed for the `public` tables only.
