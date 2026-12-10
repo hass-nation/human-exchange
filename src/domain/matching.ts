@@ -81,27 +81,27 @@ const compatibleModes = (
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const buildReasons = (
-  proposerOffer: SkillListing,
-  recipientRequest: SkillListing,
-  recipientOffer: SkillListing,
-  proposerRequest: SkillListing,
+  studentAOffer: SkillListing,
+  studentBRequest: SkillListing,
+  studentBOffer: SkillListing,
+  studentARequest: SkillListing,
   availability: readonly string[],
   modes: readonly ("remote" | "in_person")[],
   firstFit: SkillFit,
   secondFit: SkillFit,
 ): string[] => {
   const reasons = [
-    `Your “${proposerOffer.title}” offer matches their “${recipientRequest.title}” request.`,
-    `Their “${recipientOffer.title}” offer matches your “${proposerRequest.title}” request.`,
+    `Student A offers “${studentAOffer.title}”, which matches Student B’s request for “${studentBRequest.title}”.`,
+    `Student B offers “${studentBOffer.title}”, which matches Student A’s request for “${studentARequest.title}”.`,
   ];
 
   if (firstFit.exactCategoryMatch) {
-    reasons.push(`The first skill pair shares the category “${proposerOffer.category}”.`);
+    reasons.push(`The first skill pair shares the category “${studentAOffer.category}”.`);
   } else {
     reasons.push(`The first skill pair shares tags: ${firstFit.matchedTags.join(", ")}.`);
   }
   if (secondFit.exactCategoryMatch) {
-    reasons.push(`The second skill pair shares the category “${recipientOffer.category}”.`);
+    reasons.push(`The second skill pair shares the category “${studentBOffer.category}”.`);
   } else {
     reasons.push(`The second skill pair shares tags: ${secondFit.matchedTags.join(", ")}.`);
   }
@@ -127,39 +127,39 @@ export function findReciprocalMatches(
 
   for (let leftIndex = 0; leftIndex < ownerIds.length; leftIndex += 1) {
     for (let rightIndex = leftIndex + 1; rightIndex < ownerIds.length; rightIndex += 1) {
-      const proposerId = ownerIds[leftIndex];
-      const recipientId = ownerIds[rightIndex];
-      const proposerListings = activeListings.filter((listing) => listing.ownerId === proposerId);
-      const recipientListings = activeListings.filter((listing) => listing.ownerId === recipientId);
+      const studentAId = ownerIds[leftIndex];
+      const studentBId = ownerIds[rightIndex];
+      const proposerListings = activeListings.filter((listing) => listing.ownerId === studentAId);
+      const recipientListings = activeListings.filter((listing) => listing.ownerId === studentBId);
 
-      const proposerOffers = proposerListings.filter((listing) => listing.kind === "offer");
-      const proposerRequests = proposerListings.filter((listing) => listing.kind === "request");
-      const recipientOffers = recipientListings.filter((listing) => listing.kind === "offer");
-      const recipientRequests = recipientListings.filter((listing) => listing.kind === "request");
+      const studentAOffers = proposerListings.filter((listing) => listing.kind === "offer");
+      const studentARequests = proposerListings.filter((listing) => listing.kind === "request");
+      const studentBOffers = recipientListings.filter((listing) => listing.kind === "offer");
+      const studentBRequests = recipientListings.filter((listing) => listing.kind === "request");
 
-      for (const proposerOffer of proposerOffers) {
-        for (const proposerRequest of proposerRequests) {
-          for (const recipientOffer of recipientOffers) {
-            for (const recipientRequest of recipientRequests) {
-              const firstFit = skillFit(proposerOffer, recipientRequest);
+      for (const studentAOffer of studentAOffers) {
+        for (const studentARequest of studentARequests) {
+          for (const studentBOffer of studentBOffers) {
+            for (const studentBRequest of studentBRequests) {
+              const firstFit = skillFit(studentAOffer, studentBRequest);
               if (!firstFit) continue;
 
-              const secondFit = skillFit(recipientOffer, proposerRequest);
+              const secondFit = skillFit(studentBOffer, studentARequest);
               if (!secondFit) continue;
 
               const availabilityOverlap = intersect([
-                proposerOffer.availabilitySlots,
-                proposerRequest.availabilitySlots,
-                recipientOffer.availabilitySlots,
-                recipientRequest.availabilitySlots,
+                studentAOffer.availabilitySlots,
+                studentARequest.availabilitySlots,
+                studentBOffer.availabilitySlots,
+                studentBRequest.availabilitySlots,
               ]);
               if (availabilityOverlap.length === 0) continue;
 
               const modes = compatibleModes([
-                proposerOffer,
-                proposerRequest,
-                recipientOffer,
-                recipientRequest,
+                studentAOffer,
+                studentARequest,
+                studentBOffer,
+                studentBRequest,
               ]);
               if (modes.length === 0) continue;
 
@@ -169,19 +169,19 @@ export function findReciprocalMatches(
                 Number(firstFit.exactCategoryMatch) + Number(secondFit.exactCategoryMatch);
 
               matches.push({
-                studentAId: proposerId,
-                studentBId: recipientId,
-                studentAOffer: proposerOffer,
-                studentARequest: proposerRequest,
-                studentBOffer: recipientOffer,
-                studentBRequest: recipientRequest,
+                studentAId,
+                studentBId,
+                studentAOffer,
+                studentARequest,
+                studentBOffer,
+                studentBRequest,
                 availabilityOverlap,
                 compatibleDeliveryModes: modes,
                 reasons: buildReasons(
-                  proposerOffer,
-                  recipientRequest,
-                  recipientOffer,
-                  proposerRequest,
+                  studentAOffer,
+                  studentBRequest,
+                  studentBOffer,
+                  studentARequest,
                   availabilityOverlap,
                   modes,
                   firstFit,
