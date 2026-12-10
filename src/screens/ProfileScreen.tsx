@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ErrorBox } from '../components/ui'
+import { ErrorBox, Notice } from '../components/ui'
 import { saveMyProfile } from '../lib/data'
 import { useSession } from '../lib/session'
 import type { DeliveryMode } from '../lib/types'
@@ -20,19 +20,11 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
 
-  const nameError =
-    displayName.trim().length === 0
-      ? 'Add a display name.'
-      : displayName.trim().length > 40
-        ? 'Keep your display name under 40 characters.'
-        : null
-
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (nameError) {
-      setError(nameError)
-      return
-    }
+    const name = displayName.trim()
+    if (!name) return setError('Add a display name.')
+    if (name.length > 40) return setError('Keep your display name under 40 characters.')
     setBusy(true)
     setError(null)
     setSaved(false)
@@ -59,78 +51,80 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
 
   return (
     <section className="narrow">
-      <h1>{onboarding ? 'Set up your profile' : 'Your profile'}</h1>
-      {onboarding && (
-        <p className="lead">
-          Other signed-in students see this when you match. Keep it broad: no phone numbers,
-          emails or exact locations.
-        </p>
-      )}
-      <form className="card form" onSubmit={submit} noValidate>
-        <label>
-          Display name
-          <input
-            value={displayName}
-            maxLength={40}
-            onChange={(e) => setDisplayName(e.target.value)}
-            aria-invalid={Boolean(error && nameError)}
-            required
-          />
-        </label>
-        <label>
-          Short bio
-          <textarea
-            value={bio}
-            maxLength={280}
-            rows={3}
-            placeholder="What you study, what you enjoy helping with."
-            onChange={(e) => setBio(e.target.value)}
-          />
-          <span className="hint">{280 - bio.length} characters left</span>
-        </label>
-        <label>
-          Interests <span className="optional">comma-separated</span>
-          <input
-            value={interests}
-            placeholder="python, careers, spanish"
-            onChange={(e) => setInterests(e.target.value)}
-          />
-        </label>
-        <label>
-          Campus <span className="optional">optional, broad only</span>
-          <input
-            value={campusLabel}
-            maxLength={40}
-            placeholder="e.g. Main campus"
-            onChange={(e) => setCampusLabel(e.target.value)}
-          />
-        </label>
-        <fieldset>
-          <legend>How do you prefer to meet?</legend>
-          <div className="choices">
-            {(Object.keys(DELIVERY_LABELS) as DeliveryMode[]).map((m) => (
-              <label key={m} className="choice">
-                <input
-                  type="radio"
-                  name="remote_preference"
-                  checked={remotePreference === m}
-                  onChange={() => setRemotePreference(m)}
-                />
-                {DELIVERY_LABELS[m]}
-              </label>
-            ))}
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">{onboarding ? 'Step 1 of 2' : 'Visible to signed-in students'}</p>
+          <h2>{onboarding ? 'Set up your profile' : 'Your profile'}</h2>
+        </div>
+      </div>
+      <form className="listing-form" onSubmit={submit} noValidate>
+        <div className="form-intro">
+          <span className="form-icon" aria-hidden="true">◎</span>
+          <div>
+            <h3>Keep it broad</h3>
+            <p>No phone numbers, emails or exact locations. Arrange details privately after you match.</p>
           </div>
-        </fieldset>
-
+        </div>
+        <div className="form-grid">
+          <label>
+            Display name
+            <input
+              value={displayName}
+              maxLength={40}
+              onChange={(e) => setDisplayName(e.target.value)}
+              aria-invalid={Boolean(error && !displayName.trim())}
+            />
+          </label>
+          <label>
+            Campus (optional, broad)
+            <input
+              value={campusLabel}
+              maxLength={40}
+              placeholder="e.g. Main campus"
+              onChange={(e) => setCampusLabel(e.target.value)}
+            />
+          </label>
+          <label className="span-2">
+            Short bio
+            <textarea
+              value={bio}
+              maxLength={280}
+              rows={3}
+              placeholder="What you study, what you enjoy helping with."
+              onChange={(e) => setBio(e.target.value)}
+            />
+            <span className="hint">{280 - bio.length} characters left</span>
+          </label>
+          <label>
+            Interests (comma-separated)
+            <input
+              value={interests}
+              placeholder="python, careers, spanish"
+              onChange={(e) => setInterests(e.target.value)}
+            />
+          </label>
+          <label>
+            How do you prefer to meet?
+            <select
+              value={remotePreference}
+              onChange={(e) => setRemotePreference(e.target.value as DeliveryMode)}
+            >
+              {(Object.keys(DELIVERY_LABELS) as DeliveryMode[]).map((m) => (
+                <option key={m} value={m}>
+                  {DELIVERY_LABELS[m]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         {error && <ErrorBox message={error} />}
-        {saved && !onboarding && (
-          <p className="success" role="status">
-            Profile saved.
-          </p>
-        )}
-        <button className="btn btn-primary" disabled={busy}>
-          {busy ? 'Saving…' : onboarding ? 'Continue' : 'Save profile'}
-        </button>
+        {saved && !onboarding && <Notice onDismiss={() => setSaved(false)}>Profile saved.</Notice>}
+        <div className="form-actions">
+          <span>Only your display name, bio, interests and broad campus are shared.</span>
+          <button className="button button-dark" disabled={busy}>
+            {busy ? 'Saving…' : onboarding ? 'Continue' : 'Save profile'} <span>→</span>
+          </button>
+        </div>
       </form>
     </section>
   )

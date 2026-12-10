@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Empty, ErrorBox, Spinner, StatusBadge, useLoad } from '../components/ui'
+import { Avatar, Empty, ErrorBox, SectionHeading, Spinner, StatusBadge, useLoad } from '../components/ui'
 import { findReciprocalMatches, type SkillListing } from '../domain/matching'
 import { getProfiles, listActiveListings, listMyExchanges, propose } from '../lib/data'
 import { useMe } from '../lib/session'
 import { suggestionsFor, type Suggestion } from '../lib/suggestions'
 import type { Profile } from '../lib/types'
-import { DELIVERY_LABELS, slotLabel } from '../lib/types'
+import { DELIVERY_LABELS } from '../lib/types'
 
 /** "Pass" only hides a suggestion for this browser; nothing is sent to the other student. */
 function usePassed(userId: string) {
@@ -53,47 +53,61 @@ export default function MatchesScreen() {
   )
 
   return (
-    <section>
-      <div className="page-head">
-        <h1>Your matches</h1>
-        {passed.size > 0 && (
-          <button className="btn btn-ghost btn-small" onClick={reset}>
-            Show {passed.size} passed
-          </button>
-        )}
-      </div>
-      <p className="lead">
-        A match means you can each teach what the other wants, at a time and in a way that suits
-        you both.
-      </p>
+    <>
+      <SectionHeading
+        eyebrow="Fair swaps, made simple"
+        title="Your reciprocal matches"
+        aside={
+          <span className="result-count">
+            {data && `${suggestions.length} found`}
+            {passed.size > 0 && (
+              <button className="text-button" onClick={reset}>
+                Show {passed.size} passed
+              </button>
+            )}
+          </span>
+        }
+      />
 
       {loading && <Spinner label="Finding reciprocal matches…" />}
       {error && <ErrorBox message={error} onRetry={reload} />}
 
       {data && (!data.hasOffer || !data.hasRequest) && (
-        <Empty title="Add an offer and a request to get matches">
-          You need at least one active thing you can teach and one thing you want to learn.{' '}
-          <Link to="/skills">Add skills →</Link>
+        <Empty icon="↗" title="A fair match starts with two skills">
+          <p>
+            Add one thing you can teach and one thing you want to learn. We’ll find students whose
+            swap fits both ways.
+          </p>
+          <Link className="button button-dark" to="/skills">
+            Post your skills <span>→</span>
+          </Link>
         </Empty>
       )}
       {data && data.hasOffer && data.hasRequest && suggestions.length === 0 && (
-        <Empty title="No reciprocal matches yet">
-          Nobody's needs mirror yours right now. Try broader tags or more available times, or check
-          back as more students post.
+        <Empty icon="↗" title="No reciprocal matches yet">
+          <p>
+            Nobody’s needs mirror yours right now. Try broader tags or more available times, or
+            check back as more students post.
+          </p>
         </Empty>
       )}
 
-      <ul className="matches">
-        {suggestions.map((s) => (
-          <MatchCard
-            key={s.key}
-            s={s}
-            partner={data?.profiles.get(s.partnerId)}
-            onPass={() => pass(s.key)}
-          />
-        ))}
-      </ul>
-    </section>
+      {suggestions.length > 0 && (
+        <div className="matches-list">
+          {suggestions.map((s) => (
+            <MatchCard
+              key={s.key}
+              s={s}
+              partner={data?.profiles.get(s.partnerId)}
+              onPass={() => pass(s.key)}
+            />
+          ))}
+        </div>
+      )}
+      <p className="matching-note">
+        Matches require a fit in both directions, a shared time, and compatible session formats.
+      </p>
+    </>
   )
 }
 
@@ -130,90 +144,70 @@ function MatchCard({
   }
 
   return (
-    <li className="card match">
-      <header className="match-head">
+    <article className="match-card">
+      <div className="match-person">
+        <Avatar name={name} size="large" />
         <div>
-          <h2>{name}</h2>
-          {partner?.bio && <p className="muted">{partner.bio}</p>}
+          <h3>{name}</h3>
+          <p>
+            {partner?.campusLabel ?? 'Campus details private'} ·{' '}
+            {partner?.remotePreference === 'either' || !partner
+              ? 'Flexible'
+              : DELIVERY_LABELS[partner.remotePreference]}
+          </p>
         </div>
-        {s.existing && <StatusBadge status={s.existing.status} />}
-      </header>
+        {s.existing ? <StatusBadge status={s.existing.status} /> : <span className="match-score">Two-way fit</span>}
+      </div>
+      {partner?.bio && <p className="match-bio">{partner.bio}</p>}
 
-      <div className="swap" aria-label="The swap">
-        <SwapLeg from="You teach" listing={s.myOffer} to={`${name} wants`} want={s.theirRequest} />
-        <span className="swap-arrow" aria-hidden="true">
-          ⇄
-        </span>
-        <SwapLeg from={`${name} teaches`} listing={s.theirOffer} to="You want" want={s.myRequest} />
+      <div className="swap-legs" aria-label="The swap">
+        <SwapLeg label="YOU GIVE" listing={s.myOffer} note={`for their “${s.theirRequest.title}”`} />
+        <span className="swap-arrow" aria-hidden="true">⇄</span>
+        <SwapLeg label="YOU GET" listing={s.theirOffer} note={`for your “${s.myRequest.title}”`} />
       </div>
 
-      <div className="why">
-        <h3>Why this fits</h3>
-        <ul>
-          {s.reasons.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
-        <p className="legend">
+      <div className="match-reasons">
+        <span className="reasons-title">Why this fits</span>
+        {s.reasons.map((r) => (
+          <span key={r}>✓ {r}</span>
+        ))}
+        <span className="legend">
           Student A is {s.viewerIs === 'A' ? 'you' : name}; Student B is{' '}
           {s.viewerIs === 'B' ? 'you' : name}.
-        </p>
-        <p className="fit-facts">
-          <span>Shared times: {s.availabilityOverlap.map(slotLabel).join(', ')}</span>
-          <span>
-            Meet:{' '}
-            {s.compatibleDeliveryModes
-              .map((m) => DELIVERY_LABELS[m as keyof typeof DELIVERY_LABELS] ?? m)
-              .join(' or ')}
-          </span>
-        </p>
+        </span>
         {s.alternatives > 0 && (
-          <p className="hint">
-            {s.alternatives} other combination{s.alternatives > 1 ? 's' : ''} of your listings also
-            fit{s.alternatives > 1 ? '' : 's'}; this is the strongest.
-          </p>
+          <span className="legend">
+            {s.alternatives} other combination{s.alternatives > 1 ? 's' : ''} of your listings
+            also fit{s.alternatives > 1 ? '' : 's'}; this is the strongest.
+          </span>
         )}
       </div>
 
       {error && <ErrorBox message={error} />}
-      <div className="actions">
-        {s.existing ? (
-          <Link className="btn btn-primary" to={`/exchanges/${s.existing.id}`}>
-            Open exchange
-          </Link>
-        ) : (
-          <>
-            <button className="btn btn-ghost" onClick={onPass} disabled={busy}>
-              Pass
-            </button>
-            <button className="btn btn-primary" onClick={send} disabled={busy}>
-              {busy ? 'Sending…' : `Propose swap to ${name}`}
-            </button>
-          </>
-        )}
-      </div>
-    </li>
+      {s.existing ? (
+        <Link className="button button-dark" to={`/exchanges/${s.existing.id}`}>
+          Open exchange <span>→</span>
+        </Link>
+      ) : (
+        <div className="match-actions">
+          <button className="text-button" onClick={onPass} disabled={busy}>
+            Pass
+          </button>
+          <button className="button button-dark" onClick={send} disabled={busy}>
+            {busy ? 'Sending…' : 'Propose this exchange'} <span>→</span>
+          </button>
+        </div>
+      )}
+    </article>
   )
 }
 
-function SwapLeg({
-  from,
-  listing,
-  to,
-  want,
-}: {
-  from: string
-  listing: SkillListing
-  to: string
-  want: SkillListing
-}) {
+function SwapLeg({ label, listing, note }: { label: string; listing: SkillListing; note: string }) {
   return (
-    <div className="leg">
-      <span className="leg-label">{from}</span>
+    <div className="swap-leg">
+      <span className="leg-label">{label}</span>
       <strong>{listing.title}</strong>
-      <span className="leg-label">
-        {to}: “{want.title}”
-      </span>
+      <span>{note}</span>
     </div>
   )
 }

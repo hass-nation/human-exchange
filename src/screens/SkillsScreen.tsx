@@ -1,38 +1,78 @@
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { Empty, ErrorBox, KindBadge, ListingMeta, Spinner, Tags, useLoad } from '../components/ui'
+import { Link, useSearchParams } from 'react-router-dom'
+import {
+  Empty,
+  ErrorBox,
+  KindBadge,
+  Notice,
+  SectionHeading,
+  Spinner,
+  Tags,
+  listingSummary,
+  useLoad,
+} from '../components/ui'
 import { createListing, listMyListings, setListingStatus } from '../lib/data'
+import { demoScriptFor } from '../lib/demo'
+import { useSession } from '../lib/session'
 import type { DeliveryMode, Listing, ListingKind } from '../lib/types'
 import { AVAILABILITY_SLOTS, CATEGORIES, DELIVERY_LABELS } from '../lib/types'
 
 export default function SkillsScreen() {
+  const { session } = useSession()
+  const [params, setParams] = useSearchParams()
   const { data, error, loading, reload } = useLoad(listMyListings, [])
-  const [formKind, setFormKind] = useState<ListingKind | null>(null)
+  const [showForm, setShowForm] = useState(params.get('new') === '1')
+  const [notice, setNotice] = useState<string | null>(null)
+  const [demoBusy, setDemoBusy] = useState(false)
+  const [demoError, setDemoError] = useState<string | null>(null)
 
-  const offers = data?.filter((l) => l.kind === 'offer') ?? []
-  const requests = data?.filter((l) => l.kind === 'request') ?? []
-  const ready = offers.some((l) => l.status === 'active') && requests.some((l) => l.status === 'active')
+  const script = demoScriptFor(session?.user.email)
+  const hasOffer = data?.some((l) => l.kind === 'offer' && l.status === 'active')
+  const hasRequest = data?.some((l) => l.kind === 'request' && l.status === 'active')
+
+  function closeForm() {
+    setShowForm(false)
+    if (params.has('new')) setParams({}, { replace: true })
+  }
+
+  async function loadDemo() {
+    if (!script) return
+    setDemoBusy(true)
+    setDemoError(null)
+    try {
+      for (const l of script) await createListing(l)
+      setNotice('Sample listings posted. Your reciprocal matches are ready.')
+      await reload()
+    } catch (e) {
+      setDemoError((e as Error).message)
+    } finally {
+      setDemoBusy(false)
+    }
+  }
 
   return (
-    <section>
-      <div className="page-head">
-        <h1>Your skills</h1>
-        <div className="actions">
-          <button className="btn" onClick={() => setFormKind('offer')}>
-            + I can teach
+    <>
+      <SectionHeading
+        eyebrow="Your contribution to the community"
+        title="My listings"
+        aside={
+          <button className="button button-dark" onClick={() => (showForm ? closeForm() : setShowForm(true))}>
+            {showForm ? 'Close form' : '＋ Add a skill'}
           </button>
-          <button className="btn" onClick={() => setFormKind('request')}>
-            + I want to learn
-          </button>
-        </div>
-      </div>
+        }
+      />
 
-      {formKind && (
+      {notice && (
+        <Notice onDismiss={() => setNotice(null)}>
+          {notice} {hasOffer && hasRequest && <Link to="/matches">See matches →</Link>}
+        </Notice>
+      )}
+
+      {showForm && (
         <ListingForm
-          kind={formKind}
-          onCancel={() => setFormKind(null)}
-          onCreated={() => {
-            setFormKind(null)
+          onCreated={(l) => {
+            closeForm()
+            setNotice(`“${l.title}” is live on the board.`)
             void reload()
           }}
         />
@@ -41,69 +81,50 @@ export default function SkillsScreen() {
       {loading && <Spinner />}
       {error && <ErrorBox message={error} onRetry={reload} />}
 
-      {data && (
+      {data && data.length > 0 && (
         <>
-          {ready ? (
-            <p className="callout">
-              You have an active offer and request. <Link to="/matches">See your matches →</Link>
-            </p>
-          ) : (
-            <p className="callout callout-muted">
-              Matches need at least one active <strong>offer</strong> and one active{' '}
+          {!(hasOffer && hasRequest) && (
+            <p className="matching-note left">
+              Matches need at least one live <strong>offer</strong> and one live{' '}
               <strong>request</strong>.
             </p>
           )}
-          <div className="two-col">
-            <ListingColumn title="I can teach" items={offers} onChange={reload} kind="offer" />
-            <ListingColumn title="I want to learn" items={requests} onChange={reload} kind="request" />
+          <div className="my-listings">
+            {data.map((l) => (
+              <MyListing key={l.id} listing={l} onChange={reload} />
+            ))}
           </div>
         </>
       )}
-    </section>
-  )
-}
 
-function ListingColumn({
-  title,
-  items,
-  kind,
-  onChange,
-}: {
-  title: string
-  items: Listing[]
-  kind: ListingKind
-  onChange: () => void
-}) {
-  return (
-    <div>
-      <h2>{title}</h2>
-      {items.length === 0 ? (
-        <Empty title={kind === 'offer' ? 'Nothing to teach yet' : 'Nothing to learn yet'}>
-          {kind === 'offer'
-            ? 'Add something you could help another student with.'
-            : 'Add something you would like help with.'}
+      {data && data.length === 0 && (
+        <Empty compact title="Your skills make this work">
+          <p>Post an offer and a request to unlock reciprocal matches.</p>
+          <button className="button button-dark" onClick={() => setShowForm(true)}>
+            ＋ Create your first listing
+          </button>
+          {script && (
+            <button className="text-button" onClick={loadDemo} disabled={demoBusy}>
+              {demoBusy ? 'Posting sample listings…' : 'Load the demo script’s listings'}
+            </button>
+          )}
+          {demoError && <ErrorBox message={demoError} />}
         </Empty>
-      ) : (
-        <ul className="list">
-          {items.map((l) => (
-            <MyListing key={l.id} listing={l} onChange={onChange} />
-          ))}
-        </ul>
       )}
-    </div>
+    </>
   )
 }
 
 function MyListing({ listing, onChange }: { listing: Listing; onChange: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const paused = listing.status === 'paused'
+  const live = listing.status === 'active'
 
   async function toggle() {
     setBusy(true)
     setError(null)
     try {
-      await setListingStatus(listing.id, paused ? 'active' : 'paused')
+      await setListingStatus(listing.id, live ? 'paused' : 'active')
       onChange()
     } catch (e) {
       setError((e as Error).message)
@@ -113,32 +134,28 @@ function MyListing({ listing, onChange }: { listing: Listing; onChange: () => vo
   }
 
   return (
-    <li className={`card listing ${paused ? 'is-paused' : ''}`}>
-      <div className="listing-head">
+    <article className="my-listing">
+      <KindBadge kind={listing.kind} short />
+      <div className="my-listing-main">
         <h3>{listing.title}</h3>
-        {paused && <span className="badge badge-paused">Paused</span>}
+        <p>{listingSummary(listing)}</p>
+        <Tags tags={listing.tags} />
+        {error && <ErrorBox message={error} />}
       </div>
-      <ListingMeta listing={listing} />
-      <Tags tags={listing.tags} />
-      {error && <ErrorBox message={error} />}
-      <button className="btn btn-small btn-ghost" onClick={toggle} disabled={busy}>
-        {paused ? 'Resume' : 'Pause'}
+      <span className={live ? 'status active-status' : 'status paused-status'}>
+        {live ? 'Live' : 'Paused'}
+      </span>
+      <button className="text-button" onClick={toggle} disabled={busy}>
+        {live ? 'Pause' : 'Reactivate'}
       </button>
-    </li>
+    </article>
   )
 }
 
 const SESSION_LENGTHS = [15, 30, 45, 60, 90]
 
-function ListingForm({
-  kind,
-  onCancel,
-  onCreated,
-}: {
-  kind: ListingKind
-  onCancel: () => void
-  onCreated: () => void
-}) {
+function ListingForm({ onCreated }: { onCreated: (l: Listing) => void }) {
+  const [kind, setKind] = useState<ListingKind>('offer')
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState<string>(CATEGORIES[0])
   const [tags, setTags] = useState('')
@@ -148,31 +165,26 @@ function ListingForm({
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
 
-  function validate(): string[] {
-    const e: string[] = []
-    if (title.trim().length < 3) e.push('Give it a short title (at least 3 characters).')
-    if (title.trim().length > 60) e.push('Keep the title under 60 characters.')
-    if (slots.length === 0) e.push('Pick at least one time you are usually free.')
-    return e
-  }
-
   async function submit(ev: FormEvent) {
     ev.preventDefault()
-    const v = validate()
+    const v: string[] = []
+    if (title.trim().length < 3) v.push('Give it a short title (at least 3 characters).')
+    if (slots.length === 0) v.push('Pick at least one time you are usually free.')
     setErrors(v)
     if (v.length) return
     setBusy(true)
     try {
-      await createListing({
-        kind,
-        title,
-        category,
-        tags: tags.split(','),
-        availabilitySlots: slots,
-        sessionMinutes: minutes,
-        deliveryMode: delivery,
-      })
-      onCreated()
+      onCreated(
+        await createListing({
+          kind,
+          title,
+          category,
+          tags: tags.split(','),
+          availabilitySlots: slots,
+          sessionMinutes: minutes,
+          deliveryMode: delivery,
+        }),
+      )
     } catch (e) {
       setErrors([(e as Error).message])
     } finally {
@@ -181,22 +193,33 @@ function ListingForm({
   }
 
   return (
-    <form className="card form" onSubmit={submit} noValidate>
-      <div className="listing-head">
-        <h2>{kind === 'offer' ? 'Something you can teach' : 'Something you want to learn'}</h2>
-        <KindBadge kind={kind} />
+    <form className="listing-form" onSubmit={submit} noValidate>
+      <div className="form-intro">
+        <span className="form-icon" aria-hidden="true">✳</span>
+        <div>
+          <h3>What would you like to exchange?</h3>
+          <p>Keep it specific so the right person can find you.</p>
+        </div>
       </div>
-      <label>
-        Title
-        <input
-          autoFocus
-          value={title}
-          maxLength={60}
-          placeholder={kind === 'offer' ? 'e.g. Python help' : 'e.g. CV feedback'}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </label>
-      <div className="row">
+      <div className="form-grid">
+        <label>
+          I'm here to
+          <select value={kind} onChange={(e) => setKind(e.target.value as ListingKind)}>
+            <option value="offer">Teach a skill</option>
+            <option value="request">Learn a skill</option>
+          </select>
+        </label>
+        <label>
+          Skill title
+          <input
+            autoFocus
+            value={title}
+            maxLength={60}
+            placeholder={kind === 'offer' ? 'e.g. Python for beginners' : 'e.g. CV feedback'}
+            aria-invalid={errors.length > 0 && title.trim().length < 3}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
         <label>
           Category
           <select value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -204,6 +227,10 @@ function ListingForm({
               <option key={c}>{c}</option>
             ))}
           </select>
+        </label>
+        <label>
+          Tags (comma-separated)
+          <input value={tags} placeholder="python, debugging, beginner" onChange={(e) => setTags(e.target.value)} />
         </label>
         <label>
           Session length
@@ -215,46 +242,34 @@ function ListingForm({
             ))}
           </select>
         </label>
+        <label>
+          Format
+          <select value={delivery} onChange={(e) => setDelivery(e.target.value as DeliveryMode)}>
+            {(Object.keys(DELIVERY_LABELS) as DeliveryMode[]).map((m) => (
+              <option key={m} value={m}>
+                {DELIVERY_LABELS[m]}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
-      <label>
-        Tags <span className="optional">comma-separated, helps matching</span>
-        <input value={tags} placeholder="python, debugging" onChange={(e) => setTags(e.target.value)} />
-      </label>
-      <fieldset>
+      <fieldset className="slot-field">
         <legend>When are you usually free?</legend>
-        <div className="choices">
-          {AVAILABILITY_SLOTS.map((s) => (
-            <label key={s.id} className="choice">
-              <input
-                type="checkbox"
-                checked={slots.includes(s.id)}
-                onChange={(e) =>
-                  setSlots(e.target.checked ? [...slots, s.id] : slots.filter((x) => x !== s.id))
-                }
-              />
-              {s.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>How</legend>
-        <div className="choices">
-          {(Object.keys(DELIVERY_LABELS) as DeliveryMode[]).map((m) => (
-            <label key={m} className="choice">
-              <input
-                type="radio"
-                name="delivery"
-                checked={delivery === m}
-                onChange={() => setDelivery(m)}
-              />
-              {DELIVERY_LABELS[m]}
-            </label>
-          ))}
-        </div>
+        {AVAILABILITY_SLOTS.map((s) => (
+          <label key={s.id} className="check-label">
+            <input
+              type="checkbox"
+              checked={slots.includes(s.id)}
+              onChange={(e) =>
+                setSlots(e.target.checked ? [...slots, s.id] : slots.filter((x) => x !== s.id))
+              }
+            />
+            {s.label}
+          </label>
+        ))}
       </fieldset>
       {errors.length > 0 && (
-        <div className="error" role="alert">
+        <div className="error-box" role="alert">
           <ul>
             {errors.map((e) => (
               <li key={e}>{e}</li>
@@ -262,12 +277,10 @@ function ListingForm({
           </ul>
         </div>
       )}
-      <div className="actions">
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          Cancel
-        </button>
-        <button className="btn btn-primary" disabled={busy}>
-          {busy ? 'Posting…' : 'Post'}
+      <div className="form-actions">
+        <span>Use a broad time window; agree details privately after matching.</span>
+        <button className="button button-dark" disabled={busy}>
+          {busy ? 'Publishing…' : 'Publish listing'} <span>→</span>
         </button>
       </div>
     </form>

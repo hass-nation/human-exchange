@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Empty, ErrorBox, Spinner, StatusBadge, useLoad } from '../components/ui'
+import { Avatar, Empty, ErrorBox, SectionHeading, Spinner, StatusBadge, useLoad } from '../components/ui'
 import { getListings, getProfiles, listMyExchanges, subscribeToExchanges } from '../lib/data'
 import { useMe } from '../lib/session'
 import type { Exchange } from '../lib/types'
@@ -31,41 +31,47 @@ export default function ExchangesScreen() {
   )
 
   return (
-    <section>
-      <div className="page-head">
-        <h1>Exchanges</h1>
-      </div>
+    <>
+      <SectionHeading
+        eyebrow="Proposals you sent and received"
+        title="Exchanges"
+        aside={data && <span className="result-count">{sorted.length} total</span>}
+      />
       {loading && <Spinner />}
       {error && <ErrorBox message={error} onRetry={reload} />}
       {data && sorted.length === 0 && (
-        <Empty title="No exchanges yet">
-          Propose a swap from <Link to="/matches">your matches</Link>. Proposals you send or receive
-          show up here.
+        <Empty icon="⇄" title="No exchanges yet">
+          <p>Propose a swap from your matches. Proposals you send or receive show up here.</p>
+          <Link className="button button-dark" to="/matches">
+            See your matches <span>→</span>
+          </Link>
         </Empty>
       )}
-      <ul className="list">
-        {sorted.map((e) => {
-          const iProposed = e.proposerId === userId
-          const partner = data?.profiles.get(iProposed ? e.recipientId : e.proposerId)
-          const mine = data?.listings.get(iProposed ? e.proposerOfferListingId : e.recipientOfferListingId)
-          const theirs = data?.listings.get(iProposed ? e.recipientOfferListingId : e.proposerOfferListingId)
-          const needsMe = e.status === 'proposed' && !iProposed
-          return (
-            <li key={e.id}>
-              <Link to={`/exchanges/${e.id}`} className={`card exchange-row ${needsMe ? 'needs-me' : ''}`}>
-                <div>
-                  <strong>{partner?.displayName ?? 'Student'}</strong>
-                  <div className="muted">
-                    {mine?.title ?? 'Your skill'} ⇄ {theirs?.title ?? 'their skill'}
-                  </div>
-                  {needsMe && <div className="hint">Waiting for your answer</div>}
+      {sorted.length > 0 && (
+        <div className="my-listings">
+          {sorted.map((e) => {
+            const iProposed = e.proposerId === userId
+            const partner = data?.profiles.get(iProposed ? e.recipientId : e.proposerId)
+            const name = partner?.displayName ?? 'Student'
+            const mine = data?.listings.get(iProposed ? e.proposerOfferListingId : e.recipientOfferListingId)
+            const theirs = data?.listings.get(iProposed ? e.recipientOfferListingId : e.proposerOfferListingId)
+            const needsMe = e.status === 'proposed' && !iProposed
+            return (
+              <Link key={e.id} to={`/exchanges/${e.id}`} className={needsMe ? 'my-listing exchange-row needs-me' : 'my-listing exchange-row'}>
+                <Avatar name={name} />
+                <div className="my-listing-main">
+                  <h3>{name}</h3>
+                  <p>
+                    You give {mine?.title ?? 'your skill'} ⇄ you get {theirs?.title ?? 'their skill'}
+                  </p>
+                  {needsMe && <p className="needs-me-note">Waiting for your answer</p>}
                 </div>
                 <StatusBadge status={e.status} />
               </Link>
-            </li>
-          )
-        })}
-      </ul>
-    </section>
+            )
+          })}
+        </div>
+      )}
+    </>
   )
 }

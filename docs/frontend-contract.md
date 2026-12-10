@@ -92,3 +92,15 @@ Both tables need to be in the `supabase_realtime` publication. RLS `select` poli
 
 - Match scores: matches are computed in the browser with `findReciprocalMatches`.
 - **Pass** on a suggestion: stored in this browser's `localStorage` only, so the other student is never notified. Declining a *proposal* is persisted (`status = 'declined'`).
+
+## Demo accounts
+
+The sign-in screen has a quick switcher for three synthetic accounts. These must exist in Supabase Auth, with profiles but **no listings**, so the demo can show them being posted:
+
+| Email | Role in demo |
+|---|---|
+| `aisha@demo.example` | Posts "Python help" / wants "CV feedback" |
+| `maya@demo.example` | Posts "CV feedback" / wants "Python help" |
+| `sam@demo.example` | Third account: must not see Aisha and Maya's exchange |
+
+No password is committed. If `VITE_DEMO_PASSWORD` is set at build time, the switcher signs in with one click. That value is shipped to the browser, so use it only for these throwaway synthetic accounts. When a demo account has no listings, "My listings" offers to post the scripted listings (`src/lib/demo.ts`).

@@ -107,19 +107,28 @@ Use camelCase in TypeScript and map to the snake_case database columns in the da
 
 ## Current build status and immediate handoffs
 
-**Implemented on the shared frontend branch:** responsive discovery dashboard, category/type filters, synthetic listing cards, local offer/request creation, pause/reactivate controls, demo account switcher, and explainable reciprocal match cards. The current screen uses in-memory state only; changes reset on refresh. Sign-in, persistent storage, exchange proposals, and chat are not wired yet.
+**Implemented on the shared frontend branch:** the dashboard design (discovery board, category/format/type filters, listing cards, hero and stats, mobile layout) is now wired to Supabase. The branch adds sign-up/sign-in with demo-account quick sign-in, profile onboarding, persistent offer/request creation with pause/reactivate, reciprocal match cards that render the shared matcher's `reasons`, propose/pass, accept/decline/withdraw/cancel, private realtime chat and two-party completion. The UI has not yet run against a real Supabase project: it waits on the migrations and RLS. `docs/frontend-contract.md` lists exactly what the UI reads and writes.
+
+## Local setup (frontend)
+
+```bash
+npm install
+cp .env.example .env.local   # fill in VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
+npm test
+npm run dev
+```
 
 ### Claude — continue the frontend
 
 - Keep building on `claude/youthful-brahmagupta-vnvrxo`; first review the current dashboard before replacing screens.
-- Add sign-up/sign-in and profile onboarding, then connect listings to the `DataService` contract in `web/src/services/api.ts`.
+- Add sign-up/sign-in and profile onboarding, and connect listings through `src/lib/data.ts` (done).
 - Add proposal/accept/pass and exchange/chat screens once the Supabase adapter is available.
 - Preserve the reciprocal “why this fits” explanation, demo account switcher, and mobile layout.
-- Report any fields the UI needs that are missing from `web/src/types.ts` before changing the shared contract.
+- Report any fields the UI needs that are missing from the README before changing the shared contract (see the PROPOSED items in `docs/frontend-contract.md`).
 
 ### Freebuff — implement the backend contract
 
-- Create Supabase migrations for the four tables in the data model and map fields to `web/src/types.ts`; call out any mismatch before changing field names.
+- Create Supabase migrations for the four tables in the data model and match `docs/frontend-contract.md`; call out any mismatch before changing field names.
 - Implement RLS and an allow/deny matrix for profile, listing, exchange, and message operations.
 - Seed only fictional demo users/listings; make the Aisha/Maya Python↔CV example produce a two-way match.
 - Configure private realtime messages for accepted exchanges and document the environment variables and local setup.

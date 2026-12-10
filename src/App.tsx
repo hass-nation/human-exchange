@@ -1,5 +1,5 @@
-import { HashRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
-import { ErrorBox, Spinner } from './components/ui'
+import { HashRouter, Link, Navigate, NavLink, Route, Routes } from 'react-router-dom'
+import { Avatar, ErrorBox, Spinner } from './components/ui'
 import { signOut } from './lib/data'
 import { SessionProvider, useSession } from './lib/session'
 import { isConfigured } from './lib/supabase'
@@ -12,74 +12,124 @@ import ProfileScreen from './screens/ProfileScreen'
 import SkillsScreen from './screens/SkillsScreen'
 
 export default function App() {
-  if (!isConfigured) return <NotConfigured />
   return (
-    <SessionProvider>
-      <HashRouter>
-        <Shell />
-      </HashRouter>
-    </SessionProvider>
+    <HashRouter>
+      {isConfigured ? (
+        <SessionProvider>
+          <Shell />
+        </SessionProvider>
+      ) : (
+        <Frame>
+          <NotConfigured />
+        </Frame>
+      )}
+    </HashRouter>
+  )
+}
+
+export function Brand() {
+  return (
+    <Link className="brand" to="/" aria-label="Human Exchange home">
+      <span className="brand-mark" aria-hidden="true">
+        h
+      </span>
+      <span>
+        human<span className="brand-light">exchange</span>
+      </span>
+    </Link>
+  )
+}
+
+/** Signed-out / setup layout: brand bar, content, footer. */
+function Frame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <Brand />
+      </header>
+      <main className="page">{children}</main>
+      <Footer />
+    </div>
+  )
+}
+
+function Footer() {
+  return (
+    <footer className="footer">
+      <Brand />
+      <span>Skills traded, not bought.</span>
+      <span>Built for students, with privacy in mind.</span>
+    </footer>
   )
 }
 
 function Shell() {
   const { loading, session, profile, profileError, reloadProfile } = useSession()
 
-  if (loading) return <main className="main"><Spinner /></main>
-  if (!session) return <main className="main"><AuthScreen /></main>
+  if (loading) return <Frame><Spinner /></Frame>
+  if (!session) return <Frame><AuthScreen /></Frame>
   if (profileError) {
     return (
-      <main className="main">
+      <Frame>
         <ErrorBox message={`Couldn't load your profile: ${profileError}`} onRetry={reloadProfile} />
-      </main>
+      </Frame>
     )
   }
-  if (!profile) return <main className="main"><ProfileScreen onboarding /></main>
+  if (!profile) return <Frame><ProfileScreen onboarding /></Frame>
+
+  const nav = (to: string, label: string) => (
+    <NavLink to={to} end={to === '/'} className="nav-link">
+      {label}
+    </NavLink>
+  )
 
   return (
-    <>
+    <div className="app-shell">
       <header className="topbar">
-        <NavLink to="/matches" className="brand">Human Exchange</NavLink>
-        <nav aria-label="Main">
-          <NavLink to="/matches">Matches</NavLink>
-          <NavLink to="/exchanges">Exchanges</NavLink>
-          <NavLink to="/discover">Discover</NavLink>
-          <NavLink to="/skills">My skills</NavLink>
-          <NavLink to="/profile">Profile</NavLink>
+        <Brand />
+        <nav className="main-nav" aria-label="Main navigation">
+          {nav('/', 'Discover')}
+          {nav('/matches', 'Matches')}
+          {nav('/exchanges', 'Exchanges')}
+          {nav('/skills', 'My listings')}
         </nav>
-        <div className="me">
-          <span>{profile.displayName}</span>
-          <button className="btn btn-ghost btn-small" onClick={() => void signOut()}>Sign out</button>
+        <div className="account-chip">
+          <Link to="/profile" className="account-link" aria-label="Your profile">
+            <Avatar name={profile.displayName} size="small" />
+            <span>{profile.displayName}</span>
+          </Link>
+          <button className="text-button" onClick={() => void signOut()}>
+            Sign out
+          </button>
         </div>
       </header>
-      <main className="main">
+      <main className="page">
         <Routes>
+          <Route path="/" element={<DiscoverScreen />} />
           <Route path="/matches" element={<MatchesScreen />} />
           <Route path="/exchanges" element={<ExchangesScreen />} />
           <Route path="/exchanges/:id" element={<ExchangeScreen />} />
-          <Route path="/discover" element={<DiscoverScreen />} />
           <Route path="/skills" element={<SkillsScreen />} />
           <Route path="/profile" element={<ProfileScreen />} />
-          <Route path="*" element={<Navigate to="/matches" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-    </>
+      <Footer />
+    </div>
   )
 }
 
 function NotConfigured() {
   return (
-    <main className="main narrow">
-      <h1>Human Exchange</h1>
-      <div className="card">
-        <h2>Connect a Supabase project</h2>
-        <p>
-          Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> (in{' '}
-          <code>.env.local</code> or your host's environment) and rebuild. See{' '}
-          <code>docs/frontend-contract.md</code>.
-        </p>
-        <p className="hint">Use the anon/publishable key only. Never a service-role key.</p>
-      </div>
-    </main>
+    <div className="narrow panel">
+      <p className="eyebrow">Setup</p>
+      <h2>Connect a Supabase project</h2>
+      <p>
+        Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> (in{' '}
+        <code>.env.local</code> or your host's environment) and rebuild. See{' '}
+        <code>docs/frontend-contract.md</code>.
+      </p>
+      <p className="hint">Use the anon/publishable key only. Never a service-role key.</p>
+    </div>
   )
 }

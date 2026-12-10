@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { DeliveryMode, ExchangeStatus, Listing } from '../lib/types'
+import { initials } from '../lib/demo'
+import type { ExchangeStatus, Listing } from '../lib/types'
 import { DELIVERY_LABELS, STATUS_LABELS, slotLabel } from '../lib/types'
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return (
-    <div className="state" role="status" aria-live="polite">
+    <div className="loading" role="status" aria-live="polite">
       <span className="spinner" aria-hidden="true" />
       {label}
     </div>
@@ -13,10 +14,10 @@ export function Spinner({ label = 'Loading…' }: { label?: string }) {
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="error" role="alert">
+    <div className="error-box" role="alert">
       <span>{message}</span>
       {onRetry && (
-        <button type="button" className="btn btn-small" onClick={onRetry}>
+        <button type="button" className="text-button" onClick={onRetry}>
           Try again
         </button>
       )}
@@ -24,49 +25,97 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
   )
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+export function Notice({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
   return (
-    <div className="empty">
-      <strong>{title}</strong>
-      {children && <div>{children}</div>}
+    <div className="notice" role="status">
+      <span>{children}</span>
+      {onDismiss && (
+        <button type="button" onClick={onDismiss} aria-label="Dismiss">
+          ×
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function Empty({
+  icon = '✳',
+  title,
+  children,
+  compact,
+}: {
+  icon?: string
+  title: string
+  children?: ReactNode
+  compact?: boolean
+}) {
+  return (
+    <div className={compact ? 'empty-state compact' : 'empty-state'}>
+      <span className="empty-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <h3>{title}</h3>
+      {children}
+    </div>
+  )
+}
+
+export function SectionHeading({
+  eyebrow,
+  title,
+  aside,
+}: {
+  eyebrow: string
+  title: string
+  aside?: ReactNode
+}) {
+  return (
+    <div className="section-heading">
+      <div>
+        <p className="eyebrow">{eyebrow}</p>
+        <h2>{title}</h2>
+      </div>
+      {aside}
     </div>
   )
 }
 
 export function StatusBadge({ status }: { status: ExchangeStatus }) {
-  return <span className={`badge badge-${status}`}>{STATUS_LABELS[status]}</span>
+  return <span className={`status status-${status}`}>{STATUS_LABELS[status]}</span>
 }
 
-export function KindBadge({ kind }: { kind: Listing['kind'] }) {
+export function KindBadge({ kind, short }: { kind: Listing['kind']; short?: boolean }) {
+  const label = kind === 'offer' ? (short ? 'Offer' : 'Can teach') : short ? 'Request' : 'Wants to learn'
+  return <span className={`type-badge ${kind}`}>{label}</span>
+}
+
+export function Avatar({ name, size }: { name: string; size?: 'small' | 'large' }) {
   return (
-    <span className={`badge badge-${kind}`}>{kind === 'offer' ? 'Can teach' : 'Wants to learn'}</span>
-  )
-}
-
-export function deliveryText(mode: DeliveryMode) {
-  return DELIVERY_LABELS[mode]
-}
-
-export function ListingMeta({ listing }: { listing: Listing }) {
-  return (
-    <div className="meta">
-      <span>{listing.category}</span>
-      <span>{listing.sessionMinutes} min</span>
-      <span>{deliveryText(listing.deliveryMode)}</span>
-      <span>{listing.availabilitySlots.map(slotLabel).join(', ')}</span>
-    </div>
+    <span className={size ? `avatar avatar-${size}` : 'avatar'} aria-hidden="true">
+      {initials(name)}
+    </span>
   )
 }
 
 export function Tags({ tags }: { tags: readonly string[] }) {
   if (!tags.length) return null
   return (
-    <ul className="tags" aria-label="Tags">
+    <span className="tag-row">
       {tags.map((t) => (
-        <li key={t}>{t}</li>
+        <span className="tag" key={t}>
+          #{t}
+        </span>
       ))}
-    </ul>
+    </span>
   )
+}
+
+export function listingSummary(l: Listing) {
+  return `${l.category} · ${l.sessionMinutes} min · ${DELIVERY_LABELS[l.deliveryMode]}`
+}
+
+export function slotsShort(slots: readonly string[]) {
+  return slots.map(slotLabel).join(' · ')
 }
 
 /** Small async loader with loading/error/reload, so every screen handles all three. */
@@ -74,7 +123,6 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(fn, deps)
 
   const reload = useCallback(async () => {

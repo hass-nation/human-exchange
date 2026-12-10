@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Empty, ErrorBox, ListingMeta, Spinner, StatusBadge, useLoad } from '../components/ui'
+import { Avatar, Empty, ErrorBox, Spinner, StatusBadge, Tags, listingSummary, slotsShort, useLoad } from '../components/ui'
 import {
   acceptExchange,
   cancelExchange,
@@ -45,9 +45,11 @@ export default function ExchangeScreen() {
   if (!data) {
     // RLS hides exchanges you're not part of, so "missing" and "not yours" look the same.
     return (
-      <Empty title="Exchange not found">
-        It may not exist, or you're not one of its two participants.{' '}
-        <Link to="/exchanges">Back to exchanges</Link>
+      <Empty icon="⌕" title="Exchange not found">
+        <p>It may not exist, or you're not one of its two participants.</p>
+        <Link className="button button-outline" to="/exchanges">
+          Back to exchanges
+        </Link>
       </Empty>
     )
   }
@@ -62,19 +64,24 @@ export default function ExchangeScreen() {
 
   return (
     <section className="exchange">
-      <Link to="/exchanges" className="back">
-        ← Exchanges
+      <Link to="/exchanges" className="text-button back">
+        ← All exchanges
       </Link>
-      <div className="page-head">
-        <h1>Swap with {name}</h1>
+      <div className="exchange-head">
+        <Avatar name={name} size="large" />
+        <div>
+          <p className="eyebrow">Reciprocal exchange</p>
+          <h2>Swap with {name}</h2>
+        </div>
         <StatusBadge status={ex.status} />
       </div>
 
       <Timeline ex={ex} />
 
-      <div className="two-col">
-        <LegCard title="You teach" listing={myTeach} />
-        <LegCard title={`${name} teaches`} listing={theirTeach} />
+      <div className="swap-legs exchange-legs">
+        <LegCard label="YOU GIVE" listing={myTeach} />
+        <span className="swap-arrow" aria-hidden="true">⇄</span>
+        <LegCard label="YOU GET" listing={theirTeach} />
       </div>
 
       <Actions ex={ex} userId={userId} name={name} onChanged={reload} />
@@ -82,7 +89,7 @@ export default function ExchangeScreen() {
       {chatOpen ? (
         <Chat exchangeId={ex.id} userId={userId} name={name} readOnly={ex.status === 'completed'} />
       ) : (
-        <p className="callout callout-muted">
+        <p className="matching-note">
           {ex.status === 'proposed'
             ? 'Private chat opens once the proposal is accepted.'
             : 'This exchange is closed.'}
@@ -112,17 +119,19 @@ function Timeline({ ex }: { ex: Exchange }) {
   )
 }
 
-function LegCard({ title, listing }: { title: string; listing: Listing | undefined }) {
+function LegCard({ label, listing }: { label: string; listing: Listing | undefined }) {
   return (
-    <div className="card">
-      <span className="leg-label">{title}</span>
+    <div className="swap-leg">
+      <span className="leg-label">{label}</span>
       {listing ? (
         <>
-          <h3>{listing.title}</h3>
-          <ListingMeta listing={listing} />
+          <strong>{listing.title}</strong>
+          <span>{listingSummary(listing)}</span>
+          <span>{slotsShort(listing.availabilitySlots)}</span>
+          <Tags tags={listing.tags} />
         </>
       ) : (
-        <p className="muted">Listing unavailable</p>
+        <span>Listing unavailable</span>
       )}
     </div>
   )
@@ -165,11 +174,11 @@ function Actions({
         <p>
           <strong>{name}</strong> proposed this swap. Accepting opens a private chat to arrange it.
         </p>
-        <div className="actions">
-          <button className="btn btn-ghost" disabled={busy} onClick={() => run(() => declineExchange(ex.id))}>
+        <div className="match-actions">
+          <button className="button button-outline" disabled={busy} onClick={() => run(() => declineExchange(ex.id))}>
             Decline
           </button>
-          <button className="btn btn-primary" disabled={busy} onClick={() => run(() => acceptExchange(ex.id))}>
+          <button className="button button-dark" disabled={busy} onClick={() => run(() => acceptExchange(ex.id))}>
             Accept swap
           </button>
         </div>
@@ -179,8 +188,8 @@ function Actions({
     body = (
       <>
         <p>Waiting for {name} to accept.</p>
-        <div className="actions">
-          <button className="btn btn-ghost" disabled={busy} onClick={() => run(() => cancelExchange(ex.id))}>
+        <div className="match-actions">
+          <button className="button button-outline" disabled={busy} onClick={() => run(() => cancelExchange(ex.id))}>
             Withdraw proposal
           </button>
         </div>
@@ -196,12 +205,12 @@ function Actions({
               ? `${name} has confirmed the sessions happened. Confirm to complete the exchange.`
               : 'Once both sessions have happened, you each confirm to complete the exchange.'}
         </p>
-        <div className="actions">
-          <button className="btn btn-ghost" disabled={busy} onClick={() => run(() => cancelExchange(ex.id))}>
+        <div className="match-actions">
+          <button className="button button-outline" disabled={busy} onClick={() => run(() => cancelExchange(ex.id))}>
             Cancel exchange
           </button>
           <button
-            className="btn btn-primary"
+            className="button button-dark"
             disabled={busy || Boolean(myConfirm)}
             onClick={() => run(() => confirmComplete(ex))}
           >
@@ -211,12 +220,12 @@ function Actions({
       </>
     )
   } else if (ex.status === 'completed') {
-    body = <p className="success">Both of you confirmed this exchange was completed.</p>
+    body = <p className="done-note">✓ Both of you confirmed this exchange was completed.</p>
   }
 
   if (!body) return null
   return (
-    <div className="card action-card">
+    <div className="panel action-card">
       {body}
       {error && <ErrorBox message={error} />}
     </div>
@@ -275,9 +284,11 @@ function Chat({
   }
 
   return (
-    <div className="card chat">
-      <h2>Private chat</h2>
-      <p className="hint">Only you and {name} can see these messages.</p>
+    <div className="panel chat">
+      <div className="chat-head">
+        <h3>Private chat</h3>
+        <span className="hint">Only you and {name} can see these messages.</span>
+      </div>
       <div className="chat-log" aria-live="polite">
         {loadError && <ErrorBox message={loadError} />}
         {!messages && !loadError && <Spinner label="Loading messages…" />}
@@ -308,7 +319,7 @@ function Chat({
             autoComplete="off"
             onChange={(e) => setDraft(e.target.value)}
           />
-          <button className="btn btn-primary" disabled={sending || !draft.trim()}>
+          <button className="button button-dark" disabled={sending || !draft.trim()}>
             Send
           </button>
         </form>
