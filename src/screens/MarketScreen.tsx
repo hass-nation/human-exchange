@@ -21,6 +21,9 @@ import {
   tape,
 } from '../lib/market'
 import { sampleMarket } from '../lib/sampleMarket'
+import type { RangeId } from '../lib/marketHistory'
+import { fmtIndex, RANGES } from '../lib/marketHistory'
+import { Heatmap, MARKET_INDEX, Terminal, useQuotes } from './market/Terminal'
 import { useMe } from '../lib/session'
 import type { Listing, Profile } from '../lib/types'
 import { categoryKey, DELIVERY_LABELS, slotsText } from '../lib/types'
@@ -110,15 +113,22 @@ function MarketView({
   const [sort, setSort] = useState<SortKey>('demand')
   const [view, setView] = useState<View>('all')
   const [watch, setWatch] = useState(() => loadWatchlist(me))
-  const [selected, setSelected] = useState<Category | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [range, setRange] = useState<RangeId>('30d')
+  const [tab, setTab] = useState<'screener' | 'heatmap' | 'book' | 'tape'>('screener')
   const detailRef = useRef<HTMLElement>(null)
+  const termRef = useRef<HTMLDivElement>(null)
+  const quotes = useQuotes(listings, tickers, range)
+  const quoteBy = new Map(quotes.map((q) => [q.key, q]))
 
   const shown = sortTickers(tickers, sort).filter((t) =>
     view === 'all' ? true : view === 'watch' ? watch.has(t.category) : t.signal === view,
   )
   const maxDepth = Math.max(1, ...tickers.map((t) => t.wants + t.offers))
-  const active = selected ?? summary.hottest?.category ?? shown[0]?.category ?? null
-  const activeTicker = tickers.find((t) => t.category === active) ?? null
+  // The chart can show the whole market; the order book needs one skill.
+  const active = selected ?? summary.hottest?.category ?? MARKET_INDEX.key
+  const bookKey = active === MARKET_INDEX.key ? (summary.hottest?.category ?? shown[0]?.category) : active
+  const activeTicker = tickers.find((t) => t.category === bookKey) ?? null
 
   function toggleWatch(c: Category) {
     const next = new Set(watch)
@@ -128,12 +138,15 @@ function MarketView({
     saveWatchlist(me, next)
   }
 
-  function open(c: Category) {
+  /** Load a skill into the chart, like picking a symbol. */
+  function open(c: string, scroll = true) {
     setSelected(c)
-    // On narrow screens the order book sits below the board.
-    requestAnimationFrame(() => {
-      if (window.innerWidth < 980) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    })
+    if (scroll) {
+      requestAnimationFrame(() => {
+        const top = termRef.current?.getBoundingClientRect().top ?? 0
+        if (top < 0 || top > window.innerHeight * 0.6) termRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    }
   }
 
   return (
@@ -188,10 +201,44 @@ function MarketView({
 
       {!sample && me && <Portfolio me={me} listings={listings} tickers={tickers} onPick={open} />}
 
-      <div className="market-grid">
-        <section className="panel market-board" aria-labelledby="board-title">
+      <div ref={termRef} className="term-anchor">
+        <Terminal
+          quotes={quotes}
+          active={active}
+          onPick={(k) => open(k, false)}
+          range={range}
+          onRange={setRange}
+          watch={watch}
+          onToggleWatch={toggleWatch}
+        />
+      </div>
+
+      <section className="panel market-tabs">
+        <div className="tab-bar" role="tablist" aria-label="Market views">
+          {(
+            [
+              ['screener', 'Screener'],
+              ['heatmap', 'Heatmap'],
+              ['book', `Order book${activeTicker ? ` · ${activeTicker.symbol}` : ''}`],
+              ['tape', 'Latest listings'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              id={`tab-${id}`}
+              role="tab"
+              aria-selected={tab === id}
+              className={tab === id ? 'tab on' : 'tab'}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {tab === 'screener' && (
+        <div className="market-board" role="tabpanel" aria-labelledby="tab-screener">
           <div className="board-bar">
-            <h2 id="board-title">Skill board</h2>
+            <h2 id="board-title" className="sr-only">Screener</h2>
             <div className="board-controls">
               <div className="filter-pills" role="group" aria-label="Show">
                 {(
@@ -262,6 +309,12 @@ function MarketView({
                     <th scope="col" className="num">
                       <abbr title="Wants per offer">Demand</abbr>
                     </th>
+                    <th scope="col" className="num">
+                      <abbr title="Demand index: (wants + 1) ÷ (offers + 1)">Index</abbr>
+                    </th>
+                    <th scope="col" className="num">
+                      Chg {RANGES.find((r) => r.id === range)!.label}
+                    </th>
                     <th scope="col" className="col-trend">
                       <abbr title={`New listings per day, last ${HISTORY_DAYS} days`}>Activity</abbr>
                     </th>
@@ -293,6 +346,10 @@ function MarketView({
                         <DepthBar wants={t.wants} offers={t.offers} max={maxDepth} />
                       </td>
                       <td className="num">{ratioText(t)}</td>
+                      <td className="num">{quoteBy.get(t.category) ? fmtIndex(quoteBy.get(t.category)!.change.last) : '—'}</td>
+                      <td className="num">
+                        <QuoteChange q={quoteBy.get(t.category)} />
+                      </td>
                       <td className="col-trend">
                         <Sparkline values={t.activity} label={t.label} now={now} />
                         <span className="trend-note">
@@ -309,10 +366,16 @@ function MarketView({
               </table>
             </div>
           )}
-        </section>
+        </div>
 
-        <aside className="market-side">
-          {activeTicker && (
+        )}
+        {tab === 'heatmap' && (
+          <div className="tab-body" role="tabpanel" aria-labelledby="tab-heatmap">
+            <Heatmap quotes={quotes} active={active} onPick={open} />
+          </div>
+        )}
+        {tab === 'book' && activeTicker && (
+          <div className="tab-body" role="tabpanel" aria-labelledby="tab-book">
             <OrderBook
               ref={detailRef}
               ticker={activeTicker}
@@ -322,11 +385,26 @@ function MarketView({
               sample={sample}
               now={now}
             />
-          )}
-          <Tape listings={listings} profiles={profiles} me={me} now={now} onPick={open} />
-        </aside>
-      </div>
+          </div>
+        )}
+        {tab === 'tape' && (
+          <div className="tab-body" role="tabpanel" aria-labelledby="tab-tape">
+            <Tape listings={listings} profiles={profiles} me={me} now={now} onPick={open} />
+          </div>
+        )}
+      </section>
     </div>
+  )
+}
+
+function QuoteChange({ q }: { q: { change: { abs: number; pct: number | null } } | undefined }) {
+  if (!q) return <>—</>
+  const { abs, pct } = q.change
+  const d = abs > 0.0001 ? 'up' : abs < -0.0001 ? 'down' : 'flat'
+  return (
+    <span className={`qchg ${d}`}>
+      {d === 'up' ? '▲' : d === 'down' ? '▼' : '■'} {pct === null ? '—' : `${Math.abs(pct).toFixed(1)}%`}
+    </span>
   )
 }
 
