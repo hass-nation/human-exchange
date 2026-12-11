@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ErrorBox, Notice, useTitle } from '../components/ui'
-import { saveMyProfile } from '../lib/data'
+import { normalizeInterests, saveMyProfile } from '../lib/data'
 import { useSession } from '../lib/session'
 import type { DeliveryMode } from '../lib/types'
 import { DELIVERY_LABELS, LIMITS } from '../lib/types'
@@ -16,6 +16,7 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
   const [remotePreference, setRemotePreference] = useState<DeliveryMode>(
     profile?.remotePreference ?? 'either',
   )
+  const [interests, setInterests] = useState((profile?.interests ?? []).join(', '))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
@@ -25,6 +26,10 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
     const name = displayName.trim()
     if (!name) return setError('Add a display name.')
     if (name.length > LIMITS.displayName) return setError(`Keep your display name under ${LIMITS.displayName} characters.`)
+    const interestList = normalizeInterests(interests.split(','))
+    if (interestList.length > LIMITS.interests) return setError(`Pick up to ${LIMITS.interests} interests.`)
+    if (interestList.some((i) => i.length > LIMITS.interest))
+      return setError(`Keep each interest under ${LIMITS.interest} characters.`)
     setBusy(true)
     setError(null)
     setSaved(false)
@@ -34,6 +39,7 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
         bio,
         campusLabel: campusLabel || null,
         remotePreference,
+        interests: interestList,
       })
       setProfile(p)
       setSaved(true)
@@ -92,6 +98,17 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
             <span className="hint">{LIMITS.bio - bio.length} characters left</span>
           </label>
           <label className="span-2">
+            Interests (optional)
+            <input
+              value={interests}
+              placeholder="e.g. python, design, study habits"
+              onChange={(e) => setInterests(e.target.value)}
+            />
+            <span className="hint">
+              Separate with commas. Up to {LIMITS.interests}; {normalizeInterests(interests.split(',')).length} so far.
+            </span>
+          </label>
+          <label className="span-2">
             How do you prefer to meet?
             <select
               value={remotePreference}
@@ -108,7 +125,7 @@ export default function ProfileScreen({ onboarding = false }: { onboarding?: boo
         {error && <ErrorBox message={error} />}
         {saved && !onboarding && <Notice onDismiss={() => setSaved(false)}>Profile saved.</Notice>}
         <div className="form-actions">
-          <span>Only your display name, bio and broad campus are shared.</span>
+          <span>Only your display name, bio, interests and broad campus are shared.</span>
           <button className="button button-dark" disabled={busy}>
             {busy ? 'Saving…' : onboarding ? 'Continue' : 'Save profile'} <span>→</span>
           </button>

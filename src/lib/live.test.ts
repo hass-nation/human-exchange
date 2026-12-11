@@ -4,10 +4,13 @@ import { describeChange } from './live'
 import type { Exchange } from './types'
 
 const base: Exchange = {
-  id: 'e', offerListingId: 'o', requestListingId: 'r', proposerId: 'aisha', recipientId: 'maya',
-  status: 'proposed', proposerCompleted: false, recipientCompleted: false,
-  createdAt: '', updatedAt: '', respondedAt: null, completedAt: null,
+  id: 'e', proposerId: 'aisha', recipientId: 'maya',
+  proposerOfferListingId: 'po', proposerRequestListingId: 'pr',
+  recipientOfferListingId: 'ro', recipientRequestListingId: 'rr',
+  status: 'proposed', proposerConfirmedAt: null, recipientConfirmedAt: null,
+  createdAt: '', updatedAt: '',
 }
+const T = '2026-12-11T10:00:00Z'
 const ex = (p: Partial<Exchange>) => ({ ...base, ...p })
 
 describe('describeChange (toasts)', () => {
@@ -24,10 +27,10 @@ describe('describeChange (toasts)', () => {
 
   it('announces the other side confirming completion, not my own', () => {
     const accepted = ex({ status: 'accepted' })
-    expect(describeChange('maya', ex({ status: 'accepted', proposerCompleted: true }), accepted, 'Aisha')).toBe(
+    expect(describeChange('maya', ex({ status: 'accepted', proposerConfirmedAt: T }), accepted, 'Aisha')).toBe(
       'Aisha confirmed the sessions happened.',
     )
-    expect(describeChange('aisha', ex({ status: 'accepted', proposerCompleted: true }), accepted, 'Maya')).toBeNull()
+    expect(describeChange('aisha', ex({ status: 'accepted', proposerConfirmedAt: T }), accepted, 'Maya')).toBeNull()
   })
 })
 
@@ -35,7 +38,7 @@ describe('nextStep (inbox)', () => {
   it('flags proposals waiting on me and pending completion confirmations', () => {
     expect(nextStep(base, 'maya')).toBe('Waiting for your answer')
     expect(nextStep(base, 'aisha')).toBeNull()
-    expect(nextStep(ex({ status: 'accepted', proposerCompleted: true }), 'maya')).toMatch(/Confirm to complete/)
-    expect(nextStep(ex({ status: 'accepted', proposerCompleted: true }), 'aisha')).toBeNull()
+    expect(nextStep(ex({ status: 'accepted', proposerConfirmedAt: T }), 'maya')).toMatch(/Confirm to complete/)
+    expect(nextStep(ex({ status: 'accepted', proposerConfirmedAt: T }), 'aisha')).toBeNull()
   })
 })

@@ -7,20 +7,29 @@
  * Everything here is a pure function of listings, so it works the same on
  * live data and on the sample market, and is unit-tested.
  */
-import type { Category, Listing, Profile } from './types'
-import { CATEGORIES, categoryLabel } from './types'
+import type { Listing, Profile } from './types'
+import { CATEGORIES, categoryKey, categoryLabel } from './types'
 
-export const SYMBOLS: Record<Category, string> = {
-  coding: 'CODE',
+/** A ticker's identity: its category, lower-cased (see `categoryKey`). */
+export type TickerKey = string
+
+const KNOWN_SYMBOLS: Record<string, string> = {
+  programming: 'CODE',
   maths: 'MATH',
   languages: 'LANG',
   writing: 'WRIT',
   design: 'DSGN',
   music: 'MUSC',
   science: 'SCI',
-  career: 'CARR',
-  study_skills: 'STDY',
+  careers: 'CARR',
+  'study skills': 'STDY',
   other: 'OTHR',
+}
+
+/** Ticker symbol for a category; free-text categories get their first letters. */
+export function symbolFor(category: string): string {
+  const key = categoryKey(category)
+  return KNOWN_SYMBOLS[key] ?? (key.replace(/[^a-z0-9]/g, '').slice(0, 4).toUpperCase() || 'OTHR')
 }
 
 /** Days of history in each ticker's activity sparkline. */
@@ -42,7 +51,8 @@ export interface TagCount {
 }
 
 export interface Ticker {
-  category: Category
+  /** Lower-cased category (the grouping key). */
+  category: TickerKey
   symbol: string
   label: string
   /** Open requests: students who want to learn this. */
@@ -86,16 +96,22 @@ function topTags(listings: Listing[], n = 4): TagCount[] {
 }
 
 /**
- * One ticker per category, active listings only. Activity counts listings
- * created per day over the last HISTORY_DAYS days.
+ * One ticker per category (the suggested ones plus any typed by students),
+ * active listings only. Activity counts listings created per day over the
+ * last HISTORY_DAYS days.
  */
 export function buildTickers(listings: Listing[], now = Date.now()): Ticker[] {
   const active = listings.filter((l) => l.status === 'active')
   const today = dayStart(now)
   const firstDay = today - (HISTORY_DAYS - 1) * DAY
+  const labels = new Map<TickerKey, string>(CATEGORIES.map((c) => [categoryKey(c), c]))
+  for (const l of active) {
+    const key = categoryKey(l.category)
+    if (key && !labels.has(key)) labels.set(key, categoryLabel(l.category))
+  }
 
-  return CATEGORIES.map(({ id }) => {
-    const mine = active.filter((l) => l.category === id)
+  return [...labels].map(([id, label]) => {
+    const mine = active.filter((l) => categoryKey(l.category) === id)
     const wants = mine.filter((l) => l.kind === 'request').length
     const offers = mine.length - wants
     const activity = new Array<number>(HISTORY_DAYS).fill(0)
@@ -114,8 +130,8 @@ export function buildTickers(listings: Listing[], now = Date.now()): Ticker[] {
     }
     return {
       category: id,
-      symbol: SYMBOLS[id],
-      label: categoryLabel(id),
+      symbol: symbolFor(id),
+      label,
       wants,
       offers,
       traders: new Set(mine.map((l) => l.ownerId)).size,
@@ -189,9 +205,9 @@ export function summarize(tickers: Ticker[], listings: Listing[], now = Date.now
 }
 
 /** The order book for one skill: wants and offers, newest first. */
-export function orderBook(listings: Listing[], category: Category) {
+export function orderBook(listings: Listing[], category: TickerKey) {
   const rows = listings
-    .filter((l) => l.status === 'active' && l.category === category)
+    .filter((l) => l.status === 'active' && categoryKey(l.category) === categoryKey(category))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
   return {
     wants: rows.filter((l) => l.kind === 'request'),
@@ -222,7 +238,7 @@ export function tape(
     .map((l) => ({
       id: l.id,
       side: l.kind === 'request' ? 'want' : 'offer',
-      symbol: SYMBOLS[l.category as Category] ?? 'OTHR',
+      symbol: symbolFor(l.category),
       title: l.title,
       who: l.ownerId === me ? 'You' : (profiles.get(l.ownerId)?.displayName ?? 'A student'),
       at: l.createdAt,
@@ -251,13 +267,13 @@ export function positions(me: string, listings: Listing[], tickers: Ticker[]): P
         (o) =>
           o.status === 'active' &&
           o.ownerId !== me &&
-          o.category === l.category &&
+          categoryKey(o.category) === categoryKey(l.category) &&
           o.kind !== l.kind,
       )
       const tags = new Set(l.tags)
       return {
         listing: l,
-        ticker: byCat.get(l.category as Category)!,
+        ticker: byCat.get(categoryKey(l.category))!,
         counterparties: new Set(other.map((o) => o.ownerId)).size,
         closeFits: new Set(other.filter((o) => o.tags.some((t) => tags.has(t))).map((o) => o.ownerId))
           .size,
@@ -273,7 +289,7 @@ export function opportunities(me: string | null, listings: Listing[], tickers: T
   const offered = new Set(
     listings
       .filter((l) => me && l.ownerId === me && l.kind === 'offer' && l.status === 'active')
-      .map((l) => l.category),
+      .map((l) => categoryKey(l.category)),
   )
   return sortTickers(tickers, 'demand')
     .filter((t) => t.wants > t.offers && !offered.has(t.category))
@@ -296,18 +312,18 @@ export function ratioText(t: Pick<Ticker, 'wants' | 'offers' | 'demandRatio'>): 
   return `${t.demandRatio.toFixed(1)}×`
 }
 
-const WATCH_KEY = (user: string | null) => `hx:watch:${user ?? 'guest'}`
+const WATCH_KEY = (user: string | null) => `hx:watch2:${user ?? 'guest'}`
 
-export function loadWatchlist(user: string | null): Set<Category> {
+export function loadWatchlist(user: string | null): Set<TickerKey> {
   try {
     const raw = localStorage.getItem(WATCH_KEY(user))
-    return new Set(raw ? (JSON.parse(raw) as Category[]) : [])
+    return new Set(raw ? (JSON.parse(raw) as TickerKey[]) : [])
   } catch {
     return new Set()
   }
 }
 
-export function saveWatchlist(user: string | null, list: Set<Category>) {
+export function saveWatchlist(user: string | null, list: Set<TickerKey>) {
   try {
     localStorage.setItem(WATCH_KEY(user), JSON.stringify([...list]))
   } catch {

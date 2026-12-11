@@ -8,24 +8,28 @@
  */
 import type { NewListing } from './types'
 
-/** Seeded by the backend (docs/DEMO_ACCOUNTS.md on the backend branch). */
+/** Seeded by supabase/seed.sql (docs/DEMO_ACCOUNTS.md). */
 export const DEMO_ACCOUNTS = [
-  { email: 'aisha@demo.humanexchange.test', label: 'Aisha', note: 'proposer' },
-  { email: 'maya@demo.humanexchange.test', label: 'Maya', note: 'recipient' },
-  { email: 'sam@demo.humanexchange.test', label: 'Sam', note: 'third account' },
+  { email: 'aisha@demo.example', label: 'Aisha', note: 'proposer' },
+  { email: 'maya@demo.example', label: 'Maya', note: 'recipient' },
+  { email: 'sam@demo.example', label: 'Sam', note: 'third account' },
 ] as const
 
 export const DEMO_PASSWORD = (import.meta.env.VITE_DEMO_PASSWORD as string | undefined) || null
 
-/** Listings each demo student posts in the six-step demo (README "live demo story"). */
+/**
+ * Listings for the six-step demo (README "live demo story"), for a database
+ * without the seed. All four share `weekday-evening`, which the matcher needs.
+ */
+const evening = ['weekday-evening']
 export const DEMO_SCRIPT: Record<string, NewListing[]> = {
-  'aisha@demo.humanexchange.test': [
-    { kind: 'offer', title: 'Python help', category: 'coding', tags: ['python', 'debugging'], availability: 'weekday_evening', sessionMinutes: 45, deliveryMode: 'either' },
-    { kind: 'request', title: 'CV feedback', category: 'career', tags: ['cv', 'internships'], availability: 'weekday_evening', sessionMinutes: 30, deliveryMode: 'remote' },
+  'aisha@demo.example': [
+    { kind: 'offer', title: 'Python', category: 'Programming', tags: ['python', 'debugging'], availabilitySlots: evening, sessionMinutes: 60, deliveryMode: 'either' },
+    { kind: 'request', title: 'CV feedback', category: 'Careers', tags: ['cv', 'careers'], availabilitySlots: ['weekday-evening', 'weekend'], sessionMinutes: 45, deliveryMode: 'remote' },
   ],
-  'maya@demo.humanexchange.test': [
-    { kind: 'offer', title: 'CV feedback', category: 'career', tags: ['cv', 'internships'], availability: 'weekday_evening', sessionMinutes: 30, deliveryMode: 'remote' },
-    { kind: 'request', title: 'Python help', category: 'coding', tags: ['python', 'beginner'], availability: 'weekday_evening', sessionMinutes: 45, deliveryMode: 'remote' },
+  'maya@demo.example': [
+    { kind: 'offer', title: 'CV feedback', category: 'Careers', tags: ['cv', 'portfolio'], availabilitySlots: ['weekday-evening', 'weekend'], sessionMinutes: 45, deliveryMode: 'remote' },
+    { kind: 'request', title: 'Python help', category: 'Programming', tags: ['python', 'data'], availabilitySlots: evening, sessionMinutes: 60, deliveryMode: 'either' },
   ],
 }
 

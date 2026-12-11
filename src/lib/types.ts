@@ -11,46 +11,64 @@ export type { DeliveryMode, ListingKind }
 export type ListingStatus = 'active' | 'paused' | 'archived'
 export type ExchangeStatus = 'proposed' | 'accepted' | 'declined' | 'cancelled' | 'completed'
 
+/**
+ * Suggested categories. The schema stores `category` as free text (1..40
+ * characters) and the matcher compares it case-insensitively, so these are
+ * the labels the form offers, sent as-is (backend docs/FRONTEND_CONTRACT.md).
+ */
 export const CATEGORIES = [
-  { id: 'coding', label: 'Coding' },
-  { id: 'maths', label: 'Maths' },
-  { id: 'languages', label: 'Languages' },
-  { id: 'writing', label: 'Writing' },
-  { id: 'design', label: 'Design' },
-  { id: 'music', label: 'Music' },
-  { id: 'science', label: 'Science' },
-  { id: 'career', label: 'Careers & CVs' },
-  { id: 'study_skills', label: 'Study skills' },
-  { id: 'other', label: 'Other' },
+  'Programming',
+  'Maths',
+  'Languages',
+  'Writing',
+  'Design',
+  'Music',
+  'Science',
+  'Careers',
+  'Study skills',
+  'Other',
 ] as const
-export type Category = (typeof CATEGORIES)[number]['id']
-export const categoryLabel = (id: string) => CATEGORIES.find((c) => c.id === id)?.label ?? id
+export type Category = string
+/** Case-insensitive key for comparing categories. */
+export const categoryKey = (c: string) => c.trim().toLowerCase()
+/** The suggested spelling of a category, or the text as stored. */
+export const categoryLabel = (c: string) =>
+  CATEGORIES.find((x) => categoryKey(x) === categoryKey(c)) ?? c.trim()
 
-/** One value per listing in the schema. `flexible` means any slot. */
+/** Shared availability slot ids (listings.availability_slots). */
 export const AVAILABILITY = [
-  { id: 'weekday_day', label: 'Weekday daytime' },
-  { id: 'weekday_evening', label: 'Weekday evenings' },
-  { id: 'weekend', label: 'Weekends' },
-  { id: 'flexible', label: 'Flexible' },
+  { id: 'weekday-morning', label: 'Weekday mornings', short: 'Wkday AM' },
+  { id: 'weekday-afternoon', label: 'Weekday afternoons', short: 'Wkday PM' },
+  { id: 'weekday-evening', label: 'Weekday evenings', short: 'Wkday eve' },
+  { id: 'weekend', label: 'Weekends', short: 'Weekend' },
 ] as const
-export type Availability = (typeof AVAILABILITY)[number]['id']
+export type AvailabilitySlot = (typeof AVAILABILITY)[number]['id']
+export const SLOT_IDS = AVAILABILITY.map((a) => a.id) as readonly string[]
 export const availabilityLabel = (id: string) => AVAILABILITY.find((a) => a.id === id)?.label ?? id
+/** "Weekday evenings and weekends" for a slot list, in a fixed order. */
+export function slotsText(slots: readonly string[]): string {
+  const labels = AVAILABILITY.filter((a) => slots.includes(a.id)).map((a) => a.label.toLowerCase())
+  if (!labels.length) return 'No times set'
+  if (labels.length === AVAILABILITY.length) return 'Any time'
+  const text = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+  return text[0].toUpperCase() + text.slice(1)
+}
 
-/** Concrete slots the matcher compares; `flexible` expands to all of them. */
-export const CONCRETE_SLOTS = ['weekday_day', 'weekday_evening', 'weekend'] as const
-export const slotsFor = (a: Availability): string[] =>
-  a === 'flexible' ? [...CONCRETE_SLOTS] : [a]
+export const SESSION_LENGTHS = [15, 30, 45, 60, 90] as const
 
-export const SESSION_LENGTHS = [30, 45, 60, 90] as const
-
+/** Mirrors the CHECK constraints in supabase/migrations/0001_schema.sql. */
 export const LIMITS = {
-  displayName: 60,
-  bio: 500,
+  displayName: 40,
+  bio: 280,
   campus: 80,
   titleMin: 3,
-  title: 120,
+  title: 60,
+  category: 40,
   tags: 8,
   tag: 32,
+  interests: 8,
+  interest: 32,
+  slots: 4,
   message: 2000,
 } as const
 
@@ -60,35 +78,43 @@ export interface Profile {
   bio: string
   campusLabel: string | null
   remotePreference: DeliveryMode
+  interests: string[]
 }
 
 /** A listing as the matcher sees it, plus the schema's own fields. */
 export interface Listing extends SkillListing {
   category: Category
-  availability: Availability
+  availabilitySlots: string[]
   sessionMinutes: number
   createdAt: string
 }
 
 /**
- * The schema stores one leg: the proposer's offer and the recipient's
- * request. The return leg of the swap is derived for display (see
- * src/lib/suggestions.ts `returnLeg`).
+ * A reciprocal swap: four listings. The proposer gives their offer to meet
+ * the recipient's request, and the recipient gives theirs in return.
  */
 export interface Exchange {
   id: string
-  offerListingId: string
-  requestListingId: string
   proposerId: string
   recipientId: string
+  proposerOfferListingId: string
+  proposerRequestListingId: string
+  recipientOfferListingId: string
+  recipientRequestListingId: string
   status: ExchangeStatus
-  proposerCompleted: boolean
-  recipientCompleted: boolean
+  proposerConfirmedAt: string | null
+  recipientConfirmedAt: string | null
   createdAt: string
   updatedAt: string
-  respondedAt: string | null
-  completedAt: string | null
 }
+
+/** The four listing ids of a swap, as the database stores them. */
+export const exchangeListingIds = (e: Exchange) => [
+  e.proposerOfferListingId,
+  e.proposerRequestListingId,
+  e.recipientOfferListingId,
+  e.recipientRequestListingId,
+]
 
 export interface Message {
   id: string
@@ -103,7 +129,7 @@ export interface NewListing {
   title: string
   category: Category
   tags: string[]
-  availability: Availability
+  availabilitySlots: string[]
   sessionMinutes: number
   deliveryMode: DeliveryMode
 }

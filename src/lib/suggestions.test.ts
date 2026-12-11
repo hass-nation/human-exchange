@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { findReciprocalMatches, type SkillListing } from '../domain/matching'
-import { humanizeReason, returnLeg, suggestionsFor, swapKey } from './suggestions'
+import { confirmations, humanizeReason, sidesFor, suggestionsFor, swapKey } from './suggestions'
 import type { Exchange } from './types'
+import seedSql from '../../supabase/seed.sql?raw'
 
 const L = (
   id: string,
@@ -10,7 +11,7 @@ const L = (
   title: string,
   category: string,
   tags: string[],
-  slots = ['weekday_evening'],
+  slots = ['weekday-evening'],
 ): SkillListing => ({
   id, ownerId, kind, title, category, tags,
   availabilitySlots: slots, deliveryMode: 'either', status: 'active',
@@ -18,25 +19,29 @@ const L = (
 
 // Synthetic demo pair from the README, plus a bystander.
 const listings: SkillListing[] = [
-  L('a-off', 'aisha', 'offer', 'Python help', 'coding', ['python']),
-  L('a-req', 'aisha', 'request', 'CV feedback', 'career', ['cv']),
-  L('m-off', 'maya', 'offer', 'CV feedback', 'career', ['cv']),
-  L('m-req', 'maya', 'request', 'Python help', 'coding', ['python']),
-  L('s-off', 'sam', 'offer', 'Guitar', 'music', ['guitar']),
-  L('s-req', 'sam', 'request', 'Calculus', 'maths', ['calculus']),
+  L('a-off', 'aisha', 'offer', 'Python help', 'Programming', ['python']),
+  L('a-req', 'aisha', 'request', 'CV feedback', 'Careers', ['cv']),
+  L('m-off', 'maya', 'offer', 'CV feedback', 'Careers', ['cv']),
+  L('m-req', 'maya', 'request', 'Python help', 'Programming', ['python']),
+  L('s-off', 'sam', 'offer', 'Guitar', 'Music', ['guitar']),
+  L('s-req', 'sam', 'request', 'Calculus', 'Maths', ['calculus']),
 ]
 const matches = findReciprocalMatches(listings)
 
-const exchange = (
-  status: Exchange['status'],
-  leg: [string, string] = ['m-off', 'a-req'],
-  proposerId = 'maya',
-  recipientId = 'aisha',
-): Exchange => ({
-  id: 'ex1', proposerId, recipientId,
-  offerListingId: leg[0], requestListingId: leg[1],
-  status, proposerCompleted: false, recipientCompleted: false,
-  createdAt: '', updatedAt: '', respondedAt: null, completedAt: null,
+/** Maya proposes by default: her offer and request, then Aisha's. */
+const exchange = (status: Exchange['status'], proposer: 'maya' | 'aisha' = 'maya'): Exchange => ({
+  id: 'ex1',
+  proposerId: proposer,
+  recipientId: proposer === 'maya' ? 'aisha' : 'maya',
+  proposerOfferListingId: proposer === 'maya' ? 'm-off' : 'a-off',
+  proposerRequestListingId: proposer === 'maya' ? 'm-req' : 'a-req',
+  recipientOfferListingId: proposer === 'maya' ? 'a-off' : 'm-off',
+  recipientRequestListingId: proposer === 'maya' ? 'a-req' : 'm-req',
+  status,
+  proposerConfirmedAt: null,
+  recipientConfirmedAt: null,
+  createdAt: '',
+  updatedAt: '',
 })
 
 describe('suggestionsFor', () => {
@@ -63,11 +68,9 @@ describe('suggestionsFor', () => {
     expect(suggestionsFor('aisha', matches, [], new Set([key]))).toEqual([])
   })
 
-  it('finds a live exchange on either leg, whoever proposed it', () => {
-    // Maya proposed her CV offer for Aisha's CV request.
+  it('finds a live exchange for the same four listings, whoever proposed it', () => {
     expect(suggestionsFor('aisha', matches, [exchange('proposed')], new Set())[0].existing?.id).toBe('ex1')
-    // Aisha proposed her Python offer for Maya's Python request.
-    const mine = exchange('accepted', ['a-off', 'm-req'], 'aisha', 'maya')
+    const mine = exchange('accepted', 'aisha')
     expect(suggestionsFor('aisha', matches, [mine], new Set())[0].existing?.id).toBe('ex1')
     expect(suggestionsFor('maya', matches, [mine], new Set())[0].existing?.id).toBe('ex1')
   })
@@ -78,29 +81,30 @@ describe('suggestionsFor', () => {
   })
 
   it('collapses several valid combinations with one partner into one suggestion', () => {
-    const more = [...listings, L('a-off2', 'aisha', 'offer', 'Pandas', 'coding', ['python', 'pandas'])]
+    const more = [...listings, L('a-off2', 'aisha', 'offer', 'Pandas', 'Programming', ['python', 'pandas'])]
     const ss = suggestionsFor('aisha', findReciprocalMatches(more), [], new Set())
     expect(ss).toHaveLength(1)
     expect(ss[0].alternatives).toBe(1)
   })
 })
 
-describe('returnLeg', () => {
-  it('derives what the recipient teaches back', () => {
-    const leg = returnLeg(exchange('accepted', ['a-off', 'm-req'], 'aisha', 'maya'), listings)
-    expect(leg?.offer.id).toBe('m-off')
-    expect(leg?.request.id).toBe('a-req')
+describe('sidesFor and confirmations', () => {
+  it('maps the stored proposer/recipient columns to my side', () => {
+    const e = exchange('accepted', 'maya')
+    expect(sidesFor(e, 'maya')).toMatchObject({ iAmProposer: true, partnerId: 'aisha', myOfferId: 'm-off', theirOfferId: 'a-off' })
+    expect(sidesFor(e, 'aisha')).toMatchObject({
+      iAmProposer: false,
+      partnerId: 'maya',
+      myOfferId: 'a-off',
+      theirRequestId: 'm-req',
+      myRequestId: 'a-req',
+    })
   })
 
-  it('works when the other student proposed', () => {
-    const leg = returnLeg(exchange('accepted', ['m-off', 'a-req'], 'maya', 'aisha'), listings)
-    expect(leg?.offer.id).toBe('a-off')
-    expect(leg?.request.id).toBe('m-req')
-  })
-
-  it('returns null rather than guessing when no current listing fits', () => {
-    const withoutCvOffer = listings.filter((l) => l.id !== 'm-off')
-    expect(returnLeg(exchange('accepted', ['a-off', 'm-req'], 'aisha', 'maya'), withoutCvOffer)).toBeNull()
+  it('counts confirmations from each side', () => {
+    const e = { ...exchange('accepted', 'maya'), recipientConfirmedAt: '2026-12-11T10:00:00Z' }
+    expect(confirmations(e, 'aisha')).toEqual({ mine: true, theirs: false, count: 1 })
+    expect(confirmations(e, 'maya')).toEqual({ mine: false, theirs: true, count: 1 })
   })
 })
 
@@ -118,10 +122,10 @@ describe('humanizeReason', () => {
   })
 
   it('uses labels for categories, availability and meeting modes', () => {
-    expect(h('The first skill pair shares the category “career”.', 'A')).toBe(
-      'The first skill pair shares the category “Careers & CVs”.',
+    expect(h('The first skill pair shares the category “careers”.', 'A')).toBe(
+      'The first skill pair shares the category “Careers”.',
     )
-    expect(h('You share availability: weekday_evening, weekend.', 'A')).toBe(
+    expect(h('You share availability: weekday-evening, weekend.', 'A')).toBe(
       'You share availability: weekday evenings, weekends.',
     )
     expect(h('You can meet by remote or in_person.', 'A')).toBe('You can meet remotely or in person.')
@@ -129,22 +133,55 @@ describe('humanizeReason', () => {
 
   it('leaves no Student A/B or raw identifiers in real matcher output', () => {
     const text = m.reasons.map((r) => h(r, 'A')).join(' ')
-    expect(text).not.toMatch(/Student [AB]|weekday_|in_person/)
+    expect(text).not.toMatch(/Student [AB]|weekday-|in_person/)
   })
 })
 
-describe('backend seed data (supabase/seed.sql on the backend branch)', () => {
-  // As seeded: the Python leg is weekday evenings, the CV leg is weekends.
-  const seed: SkillListing[] = [
-    { ...L('a-py', 'aisha', 'offer', 'Python', 'coding', ['python'], ['weekday_evening']) },
-    { ...L('a-cv', 'aisha', 'request', 'CV feedback', 'career', ['cv'], ['weekend']), deliveryMode: 'remote' },
-    { ...L('m-cv', 'maya', 'offer', 'CV feedback', 'career', ['cv'], ['weekend']), deliveryMode: 'remote' },
-    { ...L('m-py', 'maya', 'request', 'Python help', 'coding', ['python'], ['weekday_evening']), deliveryMode: 'remote' },
-  ]
+/** Reads the listings straight out of supabase/seed.sql, so this test tracks the real seed. */
+function seedListings(): SkillListing[] {
+  const sql = seedSql
+  const block = sql.slice(sql.indexOf('insert into public.listings'), sql.indexOf('insert into public.exchanges'))
+  const rows = block.split(/\n\s*\(\s*\n/).slice(1)
+  return rows.map((row: string) => {
+    const strings = [...row.matchAll(/^\s*'([^']*)'/gm)].map((m) => m[1])
+    const arrays = [...row.matchAll(/array\[([^\]]*)\]/g)].map((m) => [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]))
+    const [id, ownerId, kind, title, category, deliveryMode, status] = strings
+    return {
+      id,
+      ownerId,
+      kind: kind as SkillListing['kind'],
+      title,
+      category,
+      tags: arrays[0],
+      availabilitySlots: arrays[1],
+      deliveryMode: deliveryMode as SkillListing['deliveryMode'],
+      status: status as SkillListing['status'],
+    }
+  })
+}
 
-  it('documents that the shared matcher needs ONE slot across all four listings, so the seeded pair does not match', () => {
-    // Each session has its own shared time, but no single slot covers both.
-    // Needs a decision: per-leg availability in the matcher, or a seed fix.
-    expect(findReciprocalMatches(seed)).toHaveLength(0)
+describe('demo seed (supabase/seed.sql)', () => {
+  const seed = seedListings()
+  const aisha = '11111111-1111-4111-8111-111111111111'
+  const maya = '22222222-2222-4222-8222-222222222222'
+
+  it('parses all ten seeded listings', () => {
+    expect(seed).toHaveLength(10)
+    expect(seed.every((l) => l.availabilitySlots.length > 0)).toBe(true)
+  })
+
+  it('gives Aisha and Maya the reciprocal Python / CV match the demo needs', () => {
+    const [s] = suggestionsFor(aisha, findReciprocalMatches(seed), [], new Set())
+    expect(s.partnerId).toBe(maya)
+    expect([s.myOffer.title, s.theirOffer.title]).toEqual(['Python', 'CV feedback'])
+    expect(s.existing).toBeNull()
+  })
+
+  it('does not seed an Aisha-Maya exchange, so step 4 (Aisha proposes) can run', () => {
+    const sql = seedSql
+    const exchanges = sql.slice(sql.indexOf('insert into public.exchanges'), sql.indexOf('commit;'))
+    const pairs = [...exchanges.matchAll(/'(\w{8}-[\w-]+)',\s*\n\s*'(\w{8}-[\w-]+)',\s*\n\s*'(\w{8}-[\w-]+)', --/g)]
+    expect(pairs).toHaveLength(1) // Sam's proposal to Aisha
+    expect(pairs.some(([, , p, r]) => [p, r].sort().join() === [aisha, maya].sort().join())).toBe(false)
   })
 })

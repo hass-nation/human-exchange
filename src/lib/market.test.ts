@@ -13,7 +13,8 @@ import {
   tape,
 } from './market'
 import { sampleMarket } from './sampleMarket'
-import type { Category, Listing, ListingKind } from './types'
+import type { Listing, ListingKind } from './types'
+import { categoryKey } from './types'
 
 const NOW = Date.parse('2026-12-11T12:00:00Z')
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString()
@@ -22,7 +23,7 @@ let n = 0
 function listing(
   owner: string,
   kind: ListingKind,
-  category: Category,
+  category: string,
   opts: Partial<Listing> = {},
 ): Listing {
   n += 1
@@ -33,8 +34,7 @@ function listing(
     title: `${kind} ${category}`,
     category,
     tags: [],
-    availability: 'flexible',
-    availabilitySlots: ['weekday_day', 'weekday_evening', 'weekend'],
+    availabilitySlots: ['weekday-evening', 'weekend'],
     deliveryMode: 'either',
     status: 'active',
     sessionMinutes: 45,
@@ -43,7 +43,7 @@ function listing(
   }
 }
 
-const tick = (ls: Listing[], c: Category) => buildTickers(ls, NOW).find((t) => t.category === c)!
+const tick = (ls: Listing[], c: string) => buildTickers(ls, NOW).find((t) => t.category === categoryKey(c))!
 
 describe('signalFor', () => {
   it('reads the wants-to-offers balance', () => {
@@ -59,27 +59,27 @@ describe('signalFor', () => {
 describe('buildTickers', () => {
   it('makes one ticker per category, counting only active listings', () => {
     const ls = [
-      listing('a', 'request', 'coding'),
-      listing('b', 'request', 'coding'),
-      listing('c', 'offer', 'coding'),
-      listing('d', 'offer', 'coding', { status: 'paused' }),
+      listing('a', 'request', 'Programming'),
+      listing('b', 'request', 'Programming'),
+      listing('c', 'offer', 'Programming'),
+      listing('d', 'offer', 'Programming', { status: 'paused' }),
     ]
     const tickers = buildTickers(ls, NOW)
     expect(tickers).toHaveLength(10)
-    const code = tick(ls, 'coding')
+    const code = tick(ls, 'Programming')
     expect(code).toMatchObject({ symbol: 'CODE', wants: 2, offers: 1, traders: 3, demandRatio: 2 })
     expect(code.signal).toBe('teachers_needed')
-    expect(tick(ls, 'music').signal).toBe('quiet')
+    expect(tick(ls, 'Music').signal).toBe('quiet')
   })
 
   it('buckets new listings by day and by week', () => {
     const ls = [
-      listing('a', 'offer', 'maths', { createdAt: daysAgo(0) }),
-      listing('b', 'offer', 'maths', { createdAt: daysAgo(0.1) }),
-      listing('c', 'request', 'maths', { createdAt: daysAgo(9) }),
-      listing('d', 'request', 'maths', { createdAt: daysAgo(40) }),
+      listing('a', 'offer', 'Maths', { createdAt: daysAgo(0) }),
+      listing('b', 'offer', 'Maths', { createdAt: daysAgo(0.1) }),
+      listing('c', 'request', 'Maths', { createdAt: daysAgo(9) }),
+      listing('d', 'request', 'Maths', { createdAt: daysAgo(40) }),
     ]
-    const t = tick(ls, 'maths')
+    const t = tick(ls, 'Maths')
     expect(t.activity).toHaveLength(HISTORY_DAYS)
     expect(t.activity.reduce((a, b) => a + b, 0)).toBe(3) // 40 days ago is off the chart
     expect(t.activity[HISTORY_DAYS - 1]).toBeGreaterThanOrEqual(1)
@@ -89,22 +89,22 @@ describe('buildTickers', () => {
 
   it('ranks the most common tags', () => {
     const ls = [
-      listing('a', 'offer', 'coding', { tags: ['python', 'debugging'] }),
-      listing('b', 'request', 'coding', { tags: ['python'] }),
+      listing('a', 'offer', 'Programming', { tags: ['python', 'debugging'] }),
+      listing('b', 'request', 'Programming', { tags: ['python'] }),
     ]
-    expect(tick(ls, 'coding').topTags[0]).toEqual({ tag: 'python', count: 2 })
+    expect(tick(ls, 'Programming').topTags[0]).toEqual({ tag: 'python', count: 2 })
   })
 })
 
 describe('sortTickers and summarize', () => {
   const ls = [
-    listing('a', 'request', 'coding'),
-    listing('b', 'request', 'coding'),
-    listing('c', 'request', 'coding'),
-    listing('d', 'offer', 'coding'),
-    listing('a', 'offer', 'languages'),
-    listing('b', 'offer', 'languages'),
-    listing('c', 'request', 'maths'),
+    listing('a', 'request', 'Programming'),
+    listing('b', 'request', 'Programming'),
+    listing('c', 'request', 'Programming'),
+    listing('d', 'offer', 'Programming'),
+    listing('a', 'offer', 'Languages'),
+    listing('b', 'offer', 'Languages'),
+    listing('c', 'request', 'Maths'),
   ]
   const tickers = buildTickers(ls, NOW)
 
@@ -112,7 +112,7 @@ describe('sortTickers and summarize', () => {
     const sorted = sortTickers(tickers, 'demand')
     expect(sorted.slice(0, 2).map((t) => t.symbol)).toEqual(['CODE', 'MATH'])
     expect(sorted.at(-1)!.signal).toBe('quiet')
-    expect(sortTickers(tickers, 'name')[0].label).toBe('Coding')
+    expect(sortTickers(tickers, 'name')[0].label).toBe('Languages')
   })
 
   it('summarizes the whole market', () => {
@@ -129,21 +129,21 @@ describe('sortTickers and summarize', () => {
 
 describe('order book, tape and positions', () => {
   const ls = [
-    listing('me', 'offer', 'coding', { tags: ['python'] }),
-    listing('x', 'request', 'coding', { tags: ['python'], createdAt: daysAgo(2) }),
-    listing('y', 'request', 'coding', { tags: ['java'], createdAt: daysAgo(0) }),
-    listing('me', 'request', 'career'),
+    listing('me', 'offer', 'Programming', { tags: ['python'] }),
+    listing('x', 'request', 'Programming', { tags: ['python'], createdAt: daysAgo(2) }),
+    listing('y', 'request', 'Programming', { tags: ['java'], createdAt: daysAgo(0) }),
+    listing('me', 'request', 'Careers'),
   ]
   const tickers = buildTickers(ls, NOW)
 
   it('splits a skill into wants and offers, newest first', () => {
-    const book = orderBook(ls, 'coding')
+    const book = orderBook(ls, 'Programming')
     expect(book.wants.map((l) => l.ownerId)).toEqual(['y', 'x'])
     expect(book.offers).toHaveLength(1)
   })
 
   it('lists the newest listings with names', () => {
-    const t = tape(ls, new Map([['y', { id: 'y', displayName: 'Yan', bio: '', campusLabel: null, remotePreference: 'either' }]]))
+    const t = tape(ls, new Map([['y', { id: 'y', displayName: 'Yan', bio: '', campusLabel: null, remotePreference: 'either', interests: [] }]]))
     expect(t[0]).toMatchObject({ side: 'want', symbol: 'CODE', who: 'Yan' })
     expect(t[1].who).toBe('A student')
     expect(tape(ls, new Map(), 12, 'me').find((i) => i.side === 'offer')!.who).toBe('You')
@@ -152,10 +152,24 @@ describe('order book, tape and positions', () => {
   it("counts other students on the other side of each of my listings", () => {
     const p = positions('me', ls, tickers)
     expect(p).toHaveLength(2)
-    const code = p.find((x) => x.listing.category === 'coding')!
+    const code = p.find((x) => x.listing.category === 'Programming')!
     expect(code.counterparties).toBe(2)
     expect(code.closeFits).toBe(1)
-    expect(p.find((x) => x.listing.category === 'career')!.counterparties).toBe(0)
+    expect(p.find((x) => x.listing.category === 'Careers')!.counterparties).toBe(0)
+  })
+})
+
+describe('free-text categories', () => {
+  it('groups categories case-insensitively and adds a ticker for new ones', () => {
+    const ls = [
+      listing('a', 'offer', 'programming'),
+      listing('b', 'request', ' Programming '),
+      listing('c', 'request', 'Philosophy'),
+    ]
+    const tickers = buildTickers(ls, NOW)
+    expect(tickers).toHaveLength(11)
+    expect(tick(ls, 'Programming')).toMatchObject({ symbol: 'CODE', label: 'Programming', wants: 1, offers: 1 })
+    expect(tick(ls, 'Philosophy')).toMatchObject({ symbol: 'PHIL', label: 'Philosophy', wants: 1 })
   })
 })
 

@@ -9,7 +9,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { db } from './supabase'
 import type {
-  Availability,
   Category,
   Exchange,
   ExchangeStatus,
@@ -19,7 +18,7 @@ import type {
   NewListing,
   Profile,
 } from './types'
-import { LIMITS, slotsFor } from './types'
+import { LIMITS, SLOT_IDS } from './types'
 
 // ---------- rows ----------
 
@@ -29,6 +28,7 @@ interface ProfileRow {
   bio: string | null
   campus_label: string | null
   remote_preference: Profile['remotePreference']
+  interests: string[] | null
 }
 
 interface ListingRow {
@@ -38,7 +38,7 @@ interface ListingRow {
   title: string
   category: Category
   tags: string[] | null
-  availability: Availability
+  availability_slots: string[] | null
   session_minutes: number
   delivery_mode: Listing['deliveryMode']
   status?: ListingStatus // absent on discovery_listings (always active)
@@ -55,17 +55,17 @@ interface DiscoveryRow extends ListingRow {
 
 interface ExchangeRow {
   id: string
-  offer_listing_id: string
-  request_listing_id: string
   proposer_id: string
   recipient_id: string
+  proposer_offer_listing_id: string
+  proposer_request_listing_id: string
+  recipient_offer_listing_id: string
+  recipient_request_listing_id: string
   status: ExchangeStatus
-  proposer_completed: boolean
-  recipient_completed: boolean
+  proposer_confirmed_at: string | null
+  recipient_confirmed_at: string | null
   created_at: string
   updated_at: string
-  responded_at: string | null
-  completed_at: string | null
 }
 
 interface MessageRow {
@@ -84,6 +84,7 @@ export const toProfile = (r: ProfileRow): Profile => ({
   bio: r.bio ?? '',
   campusLabel: r.campus_label,
   remotePreference: r.remote_preference,
+  interests: r.interests ?? [],
 })
 
 export const toListing = (r: ListingRow): Listing => ({
@@ -93,27 +94,27 @@ export const toListing = (r: ListingRow): Listing => ({
   title: r.title,
   category: r.category,
   tags: r.tags ?? [],
-  availability: r.availability,
-  availabilitySlots: slotsFor(r.availability),
+  availabilitySlots: r.availability_slots ?? [],
   sessionMinutes: r.session_minutes,
   deliveryMode: r.delivery_mode,
-  status: r.status === 'active' || r.status === undefined ? 'active' : 'paused',
+  // The matcher knows active/paused; archived listings are never matched.
+  status: r.status === 'archived' ? 'paused' : (r.status ?? 'active'),
   createdAt: r.created_at,
 })
 
 export const toExchange = (r: ExchangeRow): Exchange => ({
   id: r.id,
-  offerListingId: r.offer_listing_id,
-  requestListingId: r.request_listing_id,
   proposerId: r.proposer_id,
   recipientId: r.recipient_id,
+  proposerOfferListingId: r.proposer_offer_listing_id,
+  proposerRequestListingId: r.proposer_request_listing_id,
+  recipientOfferListingId: r.recipient_offer_listing_id,
+  recipientRequestListingId: r.recipient_request_listing_id,
   status: r.status,
-  proposerCompleted: r.proposer_completed,
-  recipientCompleted: r.recipient_completed,
+  proposerConfirmedAt: r.proposer_confirmed_at,
+  recipientConfirmedAt: r.recipient_confirmed_at,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
-  respondedAt: r.responded_at,
-  completedAt: r.completed_at,
 })
 
 export const toMessage = (r: MessageRow): Message => ({
@@ -131,31 +132,36 @@ interface DbError {
   message: string
 }
 
-/** Database messages (from the backend's error map) → what a student should read. */
-const FRIENDLY: [RegExp, string][] = [
-  [/already exists/i, 'You already have an open swap for these two skills.'],
-  [/only the recipient can/i, 'Only the person who received this proposal can answer it.'],
-  [/no longer open for a response/i, 'This swap already changed. Refresh to see the latest state.'],
-  [/is (declined|cancelled|completed) and cannot change/i, 'This swap is closed.'],
-  [/only the two participants/i, 'You are not part of this swap.'],
-  [/messages are only allowed in an accepted exchange/i, 'Messages are only open while a swap is accepted.'],
-  [/you can only send messages as yourself/i, 'Your session changed. Sign in again.'],
-  [/both listings must be active/i, 'That listing is no longer available. Pick another.'],
-  [/the offer must be one of your own/i, 'You can only offer your own skills.'],
-  [/only an accepted exchange can be completed/i, 'Accept the swap before marking it complete.'],
+/**
+ * Database errors → what a student should read. Mapped on the stable
+ * Postgres code first, then the message (backend docs/FRONTEND_CONTRACT.md §5).
+ */
+const BY_MESSAGE: [RegExp, string][] = [
+  [/four listings already exists|exchanges_live_quartet/i, 'You already have an open swap for these two skills.'],
+  [/User already registered|already been registered/i, 'That email already has an account. Sign in instead.'],
+  [/all four listings must be active/i, 'One of these listings was just paused. Refresh your matches.'],
+  [/messages are only allowed in an accepted exchange/i, 'Messages are read-only unless the swap is accepted.'],
   [/both participants must confirm/i, 'Waiting for the other student to confirm.'],
-  [/not found/i, 'This item is not available to your account.'],
-  [/not signed in|JWT/i, 'Sign in to continue.'],
-  [/User already registered|duplicate key/i, 'That email already has an account. Sign in instead.'],
+  [/is (declined|cancelled|completed) and cannot change/i, 'This swap is closed.'],
   [/Invalid login credentials/i, 'That email and password don’t match an account.'],
+  [/Email not confirmed/i, 'Confirm your email first, then sign in.'],
+  [/not signed in|JWT/i, 'Sign in to continue.'],
   [/Failed to fetch|NetworkError|network/i, 'Can’t reach the server. Check your connection and try again.'],
 ]
+const BY_CODE: Record<string, string> = {
+  '23505': 'You already have an open swap for these two skills.',
+  '42501': 'You can’t do that with this swap.',
+  '22023': 'This swap already changed. Refresh to see the latest state.',
+  '23514': 'Some details aren’t valid. Check the form and try again.',
+  P0002: 'This item is not available to your account.',
+}
 
 export function friendlyError(e: DbError | Error | unknown): Error {
   const err = e as DbError
   const raw = err?.message ?? String(e)
   console.error('[human-exchange]', err?.code ?? '', raw)
-  for (const [re, text] of FRIENDLY) if (re.test(raw)) return new Error(text)
+  for (const [re, text] of BY_MESSAGE) if (re.test(raw)) return new Error(text)
+  if (err?.code && BY_CODE[err.code]) return new Error(BY_CODE[err.code])
   return new Error(raw)
 }
 
@@ -206,6 +212,7 @@ export async function saveMyProfile(p: Omit<Profile, 'id'>): Promise<Profile> {
     bio: p.bio.trim().slice(0, LIMITS.bio),
     campus_label: p.campusLabel?.trim().slice(0, LIMITS.campus) || null,
     remote_preference: p.remotePreference,
+    interests: normalizeInterests(p.interests),
   }
   return toProfile(unwrap(await db().from('profiles').upsert(row).select().single()))
 }
@@ -235,6 +242,7 @@ export async function listBoard(): Promise<{ listings: Listing[]; profiles: Map<
       bio: r.owner_bio ?? '',
       campusLabel: r.owner_campus_label,
       remotePreference: r.owner_remote_preference,
+      interests: [],
     })
   }
   return { listings: rows.map(toListing), profiles }
@@ -253,7 +261,10 @@ export async function listMyListings(): Promise<Listing[]> {
   return rows.map(toListing)
 }
 
-/** Listings by id. RLS returns other people's listings only while they are active. */
+/**
+ * Listings by id. RLS returns other people's active listings, plus any
+ * listing in one of my exchanges even if it is paused.
+ */
 export async function getListings(ids: string[]): Promise<Map<string, Listing>> {
   const unique = [...new Set(ids)]
   if (!unique.length) return new Map()
@@ -269,7 +280,7 @@ export async function createListing(l: NewListing): Promise<Listing> {
     title: l.title.trim(),
     category: l.category,
     tags: normalizeTags(l.tags),
-    availability: l.availability,
+    availability_slots: SLOT_IDS.filter((id) => l.availabilitySlots.includes(id)),
     session_minutes: l.sessionMinutes,
     delivery_mode: l.deliveryMode,
     status: 'active',
@@ -277,15 +288,29 @@ export async function createListing(l: NewListing): Promise<Listing> {
   return toListing(unwrap(await db().from('listings').insert(row).select().single()))
 }
 
+/** Lower-case, trimmed, de-duplicated; the database rejects anything else. */
 export function normalizeTags(tags: string[]): string[] {
   return [...new Set(tags.map((t) => t.trim().toLowerCase()).filter(Boolean))]
+}
+
+export function normalizeInterests(list: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of list) {
+    const t = raw.trim()
+    if (t && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase())
+      out.push(t)
+    }
+  }
+  return out
 }
 
 export async function setListingStatus(id: string, status: ListingStatus): Promise<void> {
   unwrap(await db().from('listings').update({ status }).eq('id', id).select().single())
 }
 
-// ---------- exchanges (writes go through the backend's RPCs) ----------
+// ---------- exchanges (direct writes; RLS + the exchanges trigger enforce the rules) ----------
 
 export async function listMyExchanges(): Promise<Exchange[]> {
   // RLS returns only exchanges where I am proposer or recipient.
@@ -301,27 +326,54 @@ export async function getExchange(id: string): Promise<Exchange | null> {
   return data ? toExchange(data as ExchangeRow) : null
 }
 
-/** Propose my offer for their request. Returns the new exchange id. */
-export async function propose(offerListingId: string, requestListingId: string): Promise<string> {
-  return unwrap(
-    await db().rpc('propose_exchange', {
-      p_offer_listing_id: offerListingId,
-      p_request_listing_id: requestListingId,
-    }),
-  ) as string
+/** The four listings of a suggested swap, seen from the student proposing it. */
+export interface Quartet {
+  recipientId: string
+  myOfferId: string
+  myRequestId: string
+  theirOfferId: string
+  theirRequestId: string
 }
 
-const rpcExchange = async (fn: string, args: Record<string, unknown>) =>
-  toExchange(unwrap(await db().rpc(fn, args)) as ExchangeRow)
+/** Propose a swap as the signed-in student. Returns the new exchange. */
+export async function propose(q: Quartet): Promise<Exchange> {
+  const proposer_id = await myId()
+  return toExchange(
+    unwrap(
+      await db()
+        .from('exchanges')
+        .insert({
+          proposer_id,
+          recipient_id: q.recipientId,
+          proposer_offer_listing_id: q.myOfferId,
+          proposer_request_listing_id: q.myRequestId,
+          recipient_offer_listing_id: q.theirOfferId,
+          recipient_request_listing_id: q.theirRequestId,
+          status: 'proposed',
+        })
+        .select()
+        .single(),
+    ),
+  )
+}
 
-export const acceptExchange = (id: string) =>
-  rpcExchange('respond_to_exchange', { p_exchange_id: id, p_accept: true })
-export const declineExchange = (id: string) =>
-  rpcExchange('respond_to_exchange', { p_exchange_id: id, p_accept: false })
-export const cancelExchange = (id: string) => rpcExchange('cancel_exchange', { p_exchange_id: id })
-/** Confirms my side; the database completes the exchange once both sides confirm. */
-export const confirmComplete = (id: string) =>
-  rpcExchange('confirm_exchange_completion', { p_exchange_id: id })
+const updateExchange = async (id: string, patch: Record<string, unknown>) =>
+  toExchange(unwrap(await db().from('exchanges').update(patch).eq('id', id).select().single()))
+
+export const acceptExchange = (id: string) => updateExchange(id, { status: 'accepted' })
+export const declineExchange = (id: string) => updateExchange(id, { status: 'declined' })
+/** Withdraw an open proposal, or cancel an accepted swap. */
+export const cancelExchange = (id: string) => updateExchange(id, { status: 'cancelled' })
+
+/**
+ * Confirm my side. The trigger stamps the time and completes the swap once
+ * both sides have confirmed.
+ */
+export async function confirmComplete(e: Exchange): Promise<Exchange> {
+  const me = await myId()
+  const column = me === e.proposerId ? 'proposer_confirmed_at' : 'recipient_confirmed_at'
+  return updateExchange(e.id, { [column]: new Date().toISOString() })
+}
 
 // ---------- messages ----------
 
