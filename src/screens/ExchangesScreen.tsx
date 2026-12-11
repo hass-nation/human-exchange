@@ -3,6 +3,7 @@ import { Avatar, Empty, ErrorBox, SectionHeading, Skeleton, StatusBadge, useLoad
 import { getListings, getProfiles, listMyExchanges } from '../lib/data'
 import { useLive } from '../lib/live'
 import { useMe } from '../lib/session'
+import { confirmations, sidesFor } from '../lib/suggestions'
 import type { Exchange } from '../lib/types'
 
 const ORDER: Record<Exchange['status'], number> = {
@@ -15,12 +16,10 @@ const ORDER: Record<Exchange['status'], number> = {
 
 /** What the viewer needs to do next, if anything. */
 export function nextStep(e: Exchange, me: string): string | null {
-  const iProposed = e.proposerId === me
-  if (e.status === 'proposed') return iProposed ? null : 'Waiting for your answer'
+  if (e.status === 'proposed') return e.proposerId === me ? null : 'Waiting for your answer'
   if (e.status === 'accepted') {
-    const mine = iProposed ? e.proposerCompleted : e.recipientCompleted
-    const theirs = iProposed ? e.recipientCompleted : e.proposerCompleted
-    if (!mine && theirs) return 'They confirmed. Confirm to complete'
+    const c = confirmations(e, me)
+    if (!c.mine && c.theirs) return 'They confirmed. Confirm to complete'
   }
   return null
 }
@@ -33,7 +32,7 @@ export default function ExchangesScreen() {
     const exchanges = await listMyExchanges()
     const [profiles, listings] = await Promise.all([
       getProfiles(exchanges.flatMap((e) => [e.proposerId, e.recipientId])),
-      getListings(exchanges.map((e) => e.offerListingId)),
+      getListings(exchanges.flatMap((e) => [e.proposerOfferListingId, e.recipientOfferListingId])),
     ])
     return { exchanges, profiles, listings }
   }, [version])
@@ -65,10 +64,12 @@ export default function ExchangesScreen() {
       {!loading && sorted.length > 0 && (
         <div className="my-listings">
           {sorted.map((e) => {
-            const iProposed = e.proposerId === userId
-            const partner = data?.profiles.get(iProposed ? e.recipientId : e.proposerId)
+            const sides = sidesFor(e, userId)
+            const iProposed = sides.iAmProposer
+            const partner = data?.profiles.get(sides.partnerId)
             const name = partner?.displayName ?? 'Student'
-            const offer = data?.listings.get(e.offerListingId)
+            const give = data?.listings.get(sides.myOfferId)
+            const get = data?.listings.get(sides.theirOfferId)
             const todo = nextStep(e, userId)
             return (
               <Link
@@ -81,7 +82,7 @@ export default function ExchangesScreen() {
                   <h3>{name}</h3>
                   <p>
                     {iProposed ? 'You proposed' : `${name} proposed`} ·{' '}
-                    {offer ? `${iProposed ? 'you teach' : 'they teach'} “${offer.title}”` : 'skill swap'}
+                    {give && get ? `you teach “${give.title}”, learn “${get.title}”` : 'skill swap'}
                   </p>
                   {todo && <p className="needs-me-note">{todo}</p>}
                 </div>

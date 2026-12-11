@@ -3,8 +3,9 @@
  * into what one signed-in student sees: oriented to them, one suggestion per
  * partner, annotated with any exchange already in flight.
  */
-import { findReciprocalMatches, type ReciprocalMatch, type SkillListing } from '../domain/matching'
+import type { ReciprocalMatch, SkillListing } from '../domain/matching'
 import type { Exchange } from './types'
+import { exchangeListingIds } from './types'
 import { availabilityLabel, categoryLabel } from './types'
 
 export interface Suggestion {
@@ -19,14 +20,13 @@ export interface Suggestion {
   reasons: readonly string[]
   /** Other valid listing combinations with the same partner, not shown separately. */
   alternatives: number
-  /** A live exchange covering either leg of this swap, if any. */
+  /** A live (proposed or accepted) exchange for these four listings, if any. */
   existing: Exchange | null
 }
 
 /** Order-independent identity of a four-listing swap. */
 export const swapKey = (ids: readonly string[]) => [...ids].sort().join('|')
 
-const legKey = (offerId: string, requestId: string) => `${offerId}>${requestId}`
 const CLOSED = new Set(['declined', 'cancelled'])
 
 export function suggestionsFor(
@@ -35,11 +35,10 @@ export function suggestionsFor(
   exchanges: readonly Exchange[],
   passed: ReadonlySet<string>,
 ): Suggestion[] {
-  // The schema stores one leg per exchange (proposer's offer → recipient's
-  // request). Either student may have proposed, so check both legs.
+  // Either student may have proposed; the key ignores who is proposer.
   const live = new Map<string, Exchange>()
   for (const e of exchanges) {
-    if (!CLOSED.has(e.status)) live.set(legKey(e.offerListingId, e.requestListingId), e)
+    if (!CLOSED.has(e.status)) live.set(swapKey(exchangeListingIds(e)), e)
   }
 
   const byPartner = new Map<string, Suggestion>()
@@ -65,37 +64,41 @@ export function suggestionsFor(
       prev.alternatives += 1
       continue
     }
-    const existing =
-      live.get(legKey(s.myOffer.id, s.theirRequest.id)) ??
-      live.get(legKey(s.theirOffer.id, s.myRequest.id)) ??
-      null
+    const existing = live.get(key) ?? null
     byPartner.set(s.partnerId, { ...s, key, alternatives: 0, existing })
   }
   return [...byPartner.values()]
 }
 
-/**
- * The stored exchange records the proposer's offer → recipient's request.
- * The return leg (recipient teaches proposer) is re-derived from both
- * students' current active listings with the same matcher that suggested the
- * swap. Null when no current listing pair fits (e.g. one was paused): the UI
- * then asks them to agree it in chat rather than guessing.
- */
-export function returnLeg(
-  ex: Pick<Exchange, 'offerListingId' | 'requestListingId' | 'proposerId' | 'recipientId'>,
-  listings: readonly SkillListing[],
-): { offer: SkillListing; request: SkillListing } | null {
-  const pair = listings.filter((l) => l.ownerId === ex.proposerId || l.ownerId === ex.recipientId)
-  for (const m of findReciprocalMatches(pair)) {
-    const proposerIsA = m.studentAId === ex.proposerId
-    const pOffer = proposerIsA ? m.studentAOffer : m.studentBOffer
-    const rRequest = proposerIsA ? m.studentBRequest : m.studentARequest
-    if (pOffer.id !== ex.offerListingId || rRequest.id !== ex.requestListingId) continue
-    return proposerIsA
-      ? { offer: m.studentBOffer, request: m.studentARequest }
-      : { offer: m.studentAOffer, request: m.studentBRequest }
+/** A swap from one participant's side: what I teach, what I learn. */
+export interface Sides {
+  iAmProposer: boolean
+  partnerId: string
+  /** My offer, which meets their request. */
+  myOfferId: string
+  theirRequestId: string
+  /** Their offer, which meets my request. */
+  theirOfferId: string
+  myRequestId: string
+}
+
+export function sidesFor(e: Exchange, me: string): Sides {
+  const p = e.proposerId === me
+  return {
+    iAmProposer: p,
+    partnerId: p ? e.recipientId : e.proposerId,
+    myOfferId: p ? e.proposerOfferListingId : e.recipientOfferListingId,
+    theirRequestId: p ? e.recipientRequestListingId : e.proposerRequestListingId,
+    theirOfferId: p ? e.recipientOfferListingId : e.proposerOfferListingId,
+    myRequestId: p ? e.proposerRequestListingId : e.recipientRequestListingId,
   }
-  return null
+}
+
+/** Whether a participant has confirmed the session took place. */
+export function confirmations(e: Exchange, me: string) {
+  const mine = e.proposerId === me ? e.proposerConfirmedAt : e.recipientConfirmedAt
+  const theirs = e.proposerId === me ? e.recipientConfirmedAt : e.proposerConfirmedAt
+  return { mine: mine !== null, theirs: theirs !== null, count: Number(mine !== null) + Number(theirs !== null) }
 }
 
 const MODE_WORDS: Record<string, string> = { remote: 'remotely', in_person: 'in person' }

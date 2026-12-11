@@ -21,7 +21,6 @@ import {
   getExchange,
   getListings,
   getProfiles,
-  listBoard,
   listMessages,
   sendMessage,
   subscribeToMessages,
@@ -29,9 +28,9 @@ import {
 } from '../lib/data'
 import { useLive } from '../lib/live'
 import { useMe } from '../lib/session'
-import { returnLeg } from '../lib/suggestions'
+import { confirmations, sidesFor } from '../lib/suggestions'
 import type { Exchange, Listing, Message } from '../lib/types'
-import { LIMITS } from '../lib/types'
+import { exchangeListingIds, LIMITS } from '../lib/types'
 
 export default function ExchangeScreen() {
   const { id = '' } = useParams()
@@ -41,18 +40,12 @@ export default function ExchangeScreen() {
   const { data, error, loading, reload } = useLoad(async () => {
     const exchange = await getExchange(id)
     if (!exchange) return null
-    const [profiles, stored, board] = await Promise.all([
+    // RLS lets both participants read all four listings, even paused ones.
+    const [profiles, listings] = await Promise.all([
       getProfiles([exchange.proposerId, exchange.recipientId]),
-      getListings([exchange.offerListingId, exchange.requestListingId]),
-      listBoard(),
+      getListings(exchangeListingIds(exchange)),
     ])
-    const back = returnLeg(exchange, board.listings)
-    return {
-      exchange,
-      profiles,
-      offer: stored.get(exchange.offerListingId),
-      back: back && { offer: back.offer as Listing, request: back.request as Listing },
-    }
+    return { exchange, profiles, listings }
   }, [id, version])
 
   const partnerName = data
@@ -75,12 +68,12 @@ export default function ExchangeScreen() {
     )
   }
 
-  const { exchange: ex, offer, back } = data
-  const iProposed = ex.proposerId === userId
+  const { exchange: ex, listings } = data
+  const sides = sidesFor(ex, userId)
+  const iProposed = sides.iAmProposer
   const name = partnerName
-  // Stored leg: proposer teaches `offer`. Return leg: recipient teaches `back.offer`.
-  const give = iProposed ? offer : back?.offer
-  const get = iProposed ? back?.offer : offer
+  const give = listings.get(sides.myOfferId)
+  const get = listings.get(sides.theirOfferId)
   const chatOpen = ex.status === 'accepted' || ex.status === 'completed'
   const changed = () => {
     void reload()
@@ -104,9 +97,9 @@ export default function ExchangeScreen() {
       <Timeline ex={ex} />
 
       <div className="swap-legs exchange-legs">
-        <LegCard label="YOU GIVE" listing={give} missing={`Agree in chat what you teach ${name}.`} />
+        <LegCard label="YOU GIVE" listing={give} missing="This listing is no longer visible." />
         <span className="swap-arrow" aria-hidden="true">⇄</span>
-        <LegCard label="YOU GET" listing={get} missing={`Agree in chat what ${name} teaches you.`} />
+        <LegCard label="YOU GET" listing={get} missing="This listing is no longer visible." />
       </div>
 
       <Actions ex={ex} userId={userId} name={name} onChanged={changed} />
@@ -130,7 +123,7 @@ function Timeline({ ex }: { ex: Exchange }) {
     { label: 'Accepted', done: ex.status === 'accepted' || ex.status === 'completed' },
     {
       label:
-        ex.status === 'accepted' && (ex.proposerCompleted || ex.recipientCompleted)
+        ex.status === 'accepted' && (ex.proposerConfirmedAt || ex.recipientConfirmedAt)
           ? 'Completed (1 of 2 confirmed)'
           : 'Completed',
       done: ex.status === 'completed',
@@ -191,8 +184,7 @@ function Actions({
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const iProposed = ex.proposerId === userId
-  const mine = iProposed ? ex.proposerCompleted : ex.recipientCompleted
-  const theirs = iProposed ? ex.recipientCompleted : ex.proposerCompleted
+  const { mine, theirs } = confirmations(ex, userId)
 
   async function run(label: string, fn: () => Promise<unknown>) {
     setBusy(label)
@@ -251,7 +243,7 @@ function Actions({
         </p>
         <div className="match-actions">
           {btn('cancel', 'outline', () => cancelExchange(ex.id), 'Cancel exchange')}
-          {btn('confirm', 'dark', () => confirmComplete(ex.id), mine ? 'Confirmed ✓' : 'Confirm completed', mine)}
+          {btn('confirm', 'dark', () => confirmComplete(ex), mine ? 'Confirmed ✓' : 'Confirm completed', mine)}
         </div>
       </>
     )

@@ -134,9 +134,15 @@ function MatchCard({
     setBusy(true)
     setError(null)
     try {
-      // The schema stores my offer → their request; the return leg is derived.
-      const id = await propose(s.myOffer.id, s.theirRequest.id)
-      navigate(`/exchanges/${id}`)
+      // All four listings are stored; I am the proposer.
+      const ex = await propose({
+        recipientId: s.partnerId,
+        myOfferId: s.myOffer.id,
+        myRequestId: s.myRequest.id,
+        theirOfferId: s.theirOffer.id,
+        theirRequestId: s.theirRequest.id,
+      })
+      navigate(`/exchanges/${ex.id}`)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)

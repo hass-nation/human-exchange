@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { initials } from '../lib/demo'
 import type { ExchangeStatus, Listing } from '../lib/types'
-import { DELIVERY_LABELS, STATUS_LABELS, availabilityLabel, categoryLabel } from '../lib/types'
+import { DELIVERY_LABELS, STATUS_LABELS, categoryLabel, slotsText } from '../lib/types'
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return (
@@ -114,8 +114,8 @@ export function listingSummary(l: Listing) {
   return `${categoryLabel(l.category)} · ${l.sessionMinutes} min · ${DELIVERY_LABELS[l.deliveryMode]}`
 }
 
-export function availabilityText(l: Listing) {
-  return availabilityLabel(l.availability)
+export function availabilityText(l: Pick<Listing, 'availabilitySlots'>) {
+  return slotsText(l.availabilitySlots)
 }
 
 /** Placeholder cards while a list loads (keeps layout stable). */

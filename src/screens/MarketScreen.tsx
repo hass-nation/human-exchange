@@ -22,8 +22,10 @@ import {
 } from '../lib/market'
 import { sampleMarket } from '../lib/sampleMarket'
 import { useMe } from '../lib/session'
-import type { Category, Listing, Profile } from '../lib/types'
-import { availabilityLabel, DELIVERY_LABELS } from '../lib/types'
+import type { Listing, Profile } from '../lib/types'
+import { categoryKey, DELIVERY_LABELS, slotsText } from '../lib/types'
+
+type Category = string
 
 /** How often the signed-in market re-reads the board. */
 const POLL_MS = 30_000
@@ -497,7 +499,7 @@ function OrderBook({
                 <div>
                   <strong>{l.title}</strong>
                   <span className="hint">
-                    {name} · {availabilityLabel(l.availability)} · {DELIVERY_LABELS[l.deliveryMode]} ·{' '}
+                    {name} · {slotsText(l.availabilitySlots)} · {DELIVERY_LABELS[l.deliveryMode]} ·{' '}
                     {ago(l.createdAt, now)}
                   </span>
                 </div>
@@ -534,10 +536,10 @@ function OrderBook({
           </Link>
         ) : (
           <>
-            <Link className="button button-dark" to={`/skills?new=offer&category=${ticker.category}`}>
+            <Link className="button button-dark" to={`/skills?new=offer&category=${encodeURIComponent(ticker.label)}`}>
               Teach {ticker.label.toLowerCase()}
             </Link>
-            <Link className="button button-outline" to={`/skills?new=request&category=${ticker.category}`}>
+            <Link className="button button-outline" to={`/skills?new=request&category=${encodeURIComponent(ticker.label)}`}>
               Learn it
             </Link>
             <Link className="text-button" to="/matches">
@@ -564,7 +566,7 @@ function Tape({
   onPick: (c: Category) => void
 }) {
   const items = tape(listings, profiles, 10, me)
-  const cat = new Map(listings.map((l) => [l.id, l.category as Category]))
+  const cat = new Map(listings.map((l) => [l.id, categoryKey(l.category)]))
   return (
     <section className="panel tape" aria-labelledby="tape-title">
       <h3 id="tape-title">Latest listings</h3>
@@ -617,7 +619,7 @@ function Portfolio({
           <ul className="positions">
             {mine.map((p) => (
               <li key={p.listing.id}>
-                <button onClick={() => onPick(p.listing.category)}>
+                <button onClick={() => onPick(categoryKey(p.listing.category))}>
                   <KindBadge kind={p.listing.kind} short />
                   <span className="pos-title">
                     <strong>{p.listing.title}</strong>

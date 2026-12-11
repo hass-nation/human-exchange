@@ -17,8 +17,8 @@ import { createListing, listMyListings, normalizeTags, setListingStatus } from '
 import { demoScriptFor } from '../lib/demo'
 import { useLive } from '../lib/live'
 import { useSession } from '../lib/session'
-import type { Availability, Category, DeliveryMode, Listing, ListingKind } from '../lib/types'
-import { AVAILABILITY, CATEGORIES, DELIVERY_LABELS, LIMITS, SESSION_LENGTHS } from '../lib/types'
+import type { Category, DeliveryMode, Listing, ListingKind } from '../lib/types'
+import { AVAILABILITY, CATEGORIES, DELIVERY_LABELS, LIMITS, SESSION_LENGTHS, categoryLabel } from '../lib/types'
 
 export default function SkillsScreen() {
   useTitle('My listings')
@@ -27,7 +27,7 @@ export default function SkillsScreen() {
   const [params, setParams] = useSearchParams()
   const { data, error, loading, reload } = useLoad(listMyListings, [])
   const requested = params.get('new')
-  const requestedCategory = CATEGORIES.find((c) => c.id === params.get('category'))?.id
+  const requestedCategory = params.get('category')?.trim().slice(0, LIMITS.category) || undefined
   const [formKind, setFormKind] = useState<ListingKind | null>(
     requested === 'offer' || requested === 'request' ? requested : null,
   )
@@ -189,8 +189,9 @@ function MyListing({ listing, onChange }: { listing: Listing; onChange: () => vo
   )
 }
 
-export function validateListing(v: { title: string; tags: string[] }): string[] {
+export function validateListing(v: { title: string; tags: string[]; slots?: string[] }): string[] {
   const e: string[] = []
+  if (v.slots && v.slots.length === 0) e.push('Pick at least one time you are usually free.')
   const title = v.title.trim()
   if (title.length < LIMITS.titleMin) e.push(`Give it a short title (at least ${LIMITS.titleMin} characters).`)
   if (title.length > LIMITS.title) e.push(`Keep the title under ${LIMITS.title} characters.`)
@@ -211,9 +212,12 @@ function ListingForm({
 }) {
   const [kind, setKind] = useState<ListingKind>(initialKind)
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState<Category>(initialCategory ?? 'coding')
+  const [category, setCategory] = useState<Category>(categoryLabel(initialCategory ?? 'Programming'))
+  const categoryOptions: string[] = CATEGORIES.includes(category as (typeof CATEGORIES)[number])
+    ? [...CATEGORIES]
+    : [category, ...CATEGORIES]
   const [tags, setTags] = useState('')
-  const [availability, setAvailability] = useState<Availability>('weekday_evening')
+  const [slots, setSlots] = useState<string[]>(['weekday-evening'])
   const [minutes, setMinutes] = useState(45)
   const [delivery, setDelivery] = useState<DeliveryMode>('either')
   const [busy, setBusy] = useState(false)
@@ -224,7 +228,7 @@ function ListingForm({
 
   async function submit(ev: FormEvent) {
     ev.preventDefault()
-    const v = validateListing({ title, tags: tagList })
+    const v = validateListing({ title, tags: tagList, slots })
     setErrors(v)
     if (v.length) return
     setBusy(true)
@@ -235,7 +239,7 @@ function ListingForm({
           title,
           category,
           tags: tagList,
-          availability,
+          availabilitySlots: slots,
           sessionMinutes: minutes,
           deliveryMode: delivery,
         }),
@@ -286,9 +290,9 @@ function ListingForm({
         <label>
           Category
           <select value={category} onChange={(e) => setCategory(e.target.value as Category)}>
-            {CATEGORIES.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
+            {categoryOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
               </option>
             ))}
           </select>
@@ -326,18 +330,21 @@ function ListingForm({
         </div>
       </div>
       <fieldset className="slot-field">
-        <legend>When are you usually free?</legend>
-        {AVAILABILITY.map((a) => (
-          <label key={a.id} className={availability === a.id ? 'slot-pill selected' : 'slot-pill'}>
-            <input
-              type="radio"
-              name="availability"
-              checked={availability === a.id}
-              onChange={() => setAvailability(a.id)}
-            />
-            {a.label}
-          </label>
-        ))}
+        <legend>When are you usually free? Pick all that apply.</legend>
+        {AVAILABILITY.map((a) => {
+          const on = slots.includes(a.id)
+          return (
+            <label key={a.id} className={on ? 'slot-pill selected' : 'slot-pill'}>
+              <input
+                type="checkbox"
+                name="availability"
+                checked={on}
+                onChange={() => setSlots(on ? slots.filter((x) => x !== a.id) : [...slots, a.id])}
+              />
+              {a.label}
+            </label>
+          )
+        })}
       </fieldset>
       {errors.length > 0 && (
         <div className="error-box" role="alert">

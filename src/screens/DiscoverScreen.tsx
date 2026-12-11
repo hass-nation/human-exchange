@@ -17,15 +17,15 @@ import { listBoard, listMyExchanges } from '../lib/data'
 import { useLive } from '../lib/live'
 import { useMe } from '../lib/session'
 import { suggestionsFor } from '../lib/suggestions'
-import type { Category, DeliveryMode, ListingKind } from '../lib/types'
-import { CATEGORIES, DELIVERY_LABELS, categoryLabel } from '../lib/types'
+import type { DeliveryMode, ListingKind } from '../lib/types'
+import { CATEGORIES, DELIVERY_LABELS, categoryKey, categoryLabel } from '../lib/types'
 import { WelcomeArt } from './AuthScreen'
 
 export default function DiscoverScreen() {
   useTitle('Discover')
   const { userId, profile } = useMe()
   const { version } = useLive()
-  const [category, setCategory] = useState<Category | ''>('')
+  const [category, setCategory] = useState('')
   const [delivery, setDelivery] = useState<DeliveryMode | ''>('')
   const [kind, setKind] = useState<ListingKind | ''>('')
 
@@ -40,11 +40,17 @@ export default function DiscoverScreen() {
     data?.listings.filter(
       (l) =>
         l.ownerId !== userId &&
-        (!category || l.category === category) &&
+        (!category || categoryKey(l.category) === categoryKey(category)) &&
         (!kind || l.kind === kind) &&
         // "either" suits both remote and in-person seekers.
         (!delivery || l.deliveryMode === delivery || l.deliveryMode === 'either'),
     ) ?? []
+
+  // Suggested categories plus any a student typed, so every listing is reachable.
+  const categories = [...CATEGORIES] as string[]
+  for (const l of data?.listings ?? []) {
+    if (!categories.some((c) => categoryKey(c) === categoryKey(l.category))) categories.push(categoryLabel(l.category))
+  }
 
   const reset = () => {
     setCategory('')
@@ -142,11 +148,11 @@ export default function DiscoverScreen() {
       <div className="filters">
         <label className="filter-select">
           <span>Category</span>
-          <select value={category} onChange={(e) => setCategory(e.target.value as Category | '')}>
+          <select value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">All skills</option>
-            {CATEGORIES.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
               </option>
             ))}
           </select>

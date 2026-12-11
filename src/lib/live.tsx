@@ -43,8 +43,8 @@ export function describeChange(
   }
   const theyConfirmed =
     e.proposerId === me
-      ? !before.recipientCompleted && e.recipientCompleted
-      : !before.proposerCompleted && e.proposerCompleted
+      ? !before.recipientConfirmedAt && !!e.recipientConfirmedAt
+      : !before.proposerConfirmedAt && !!e.proposerConfirmedAt
   return theyConfirmed ? `${name} confirmed the sessions happened.` : null
 }
 

@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Reproducible privacy check for Human Exchange.
+# Reproducible privacy check for Human Exchange (contract v2).
+#
+# Checks that RLS hides exchanges, their four listings and messages from
+# accounts that are not participants, that invalid exchanges and completion are
+# rejected, and that anon reads nothing. Needs the demo accounts, so pass --seed.
 #
 # Runs tests/rls_check.sql against a Postgres connection string. The SQL file
 # switches identity itself (authenticated + anon via request.jwt.claims), so the
@@ -80,7 +84,7 @@ fi
 echo "==> Running RLS privacy checks"
 if psql "${DATABASE_URL}" -X -v ON_ERROR_STOP=1 -f "${SQL_FILE}"; then
   echo
-  echo "PASS: all RLS checks held. A third account cannot read another pair's exchange or messages."
+  echo "PASS: all RLS checks held. A third account cannot read another pair's exchange, listings or messages."
   exit 0
 else
   status=$?
