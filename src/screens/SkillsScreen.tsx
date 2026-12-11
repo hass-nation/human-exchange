@@ -27,6 +27,7 @@ export default function SkillsScreen() {
   const [params, setParams] = useSearchParams()
   const { data, error, loading, reload } = useLoad(listMyListings, [])
   const requested = params.get('new')
+  const requestedCategory = CATEGORIES.find((c) => c.id === params.get('category'))?.id
   const [formKind, setFormKind] = useState<ListingKind | null>(
     requested === 'offer' || requested === 'request' ? requested : null,
   )
@@ -89,6 +90,7 @@ export default function SkillsScreen() {
         <ListingForm
           key={formKind}
           initialKind={formKind}
+          initialCategory={requestedCategory}
           onCreated={(l) => {
             closeForm()
             setNotice(`“${l.title}” is live on the board.`)
@@ -200,14 +202,16 @@ export function validateListing(v: { title: string; tags: string[] }): string[] 
 
 function ListingForm({
   initialKind,
+  initialCategory,
   onCreated,
 }: {
   initialKind: ListingKind
+  initialCategory?: Category
   onCreated: (l: Listing) => void
 }) {
   const [kind, setKind] = useState<ListingKind>(initialKind)
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState<Category>('coding')
+  const [category, setCategory] = useState<Category>(initialCategory ?? 'coding')
   const [tags, setTags] = useState('')
   const [availability, setAvailability] = useState<Availability>('weekday_evening')
   const [minutes, setMinutes] = useState(45)

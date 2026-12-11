@@ -30,6 +30,10 @@ Copy `.env.example` to `.env.local`. Never put a service-role key in a `VITE_` v
 
 Database errors are mapped to student-facing text in `friendlyError` (`src/lib/data.ts`), following the backend's error map. The original message is logged to the console.
 
+## Skills market
+
+The Market tab (`src/screens/MarketScreen.tsx`) reads only `discovery_listings`, the same view as Discover, and re-reads it every 30 seconds and whenever an exchange changes. Every figure is derived in the browser by `src/lib/market.ts`: per-category wants and offers, wants per offer, new listings per day for 14 days, and the viewer's own listings against the other side. Nothing is written and no score is stored. Listings are not in the realtime publication; adding `public.listings` to `supabase_realtime` would let the market update instantly instead of every 30 seconds.
+
 ## How the UI adapts the schema
 
 - **Availability.** The schema stores one value per listing: `weekday_day`, `weekday_evening`, `weekend` or `flexible`. The shared matcher compares slot arrays, so a listing maps to `[availability]`, and `flexible` maps to all three concrete slots.
