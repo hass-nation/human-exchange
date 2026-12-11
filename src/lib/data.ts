@@ -19,6 +19,7 @@ import type {
   Profile,
 } from './types'
 import { LIMITS, SLOT_IDS } from './types'
+import type { CommunityStats, XpStats } from './game'
 
 // ---------- rows ----------
 
@@ -440,4 +441,55 @@ export function subscribeToExchanges(onChange: (e: Exchange, kind: 'INSERT' | 'U
   return () => {
     void db().removeChannel(channel)
   }
+}
+
+// ---------- game (supabase/migrations/0004_xp.sql) ----------
+
+interface XpRow {
+  profile_id: string
+  completed_swaps: number
+  active_swaps: number
+  active_listings: number
+  taught_categories: number
+  profile_complete: boolean
+}
+
+/** True when the backend doesn't have the game functions yet. */
+const missingFunction = (e: DbError | null) =>
+  Boolean(e && (e.code === 'PGRST202' || e.code === '42883' || /could not find the function/i.test(e.message ?? '')))
+
+/**
+ * Public XP counts for these students. Null when the game migration isn't
+ * deployed, so screens can fall back to the viewer's own numbers.
+ */
+export async function getXpStats(ids: string[]): Promise<Map<string, XpStats> | null> {
+  const unique = [...new Set(ids)].slice(0, 200)
+  if (!unique.length) return new Map()
+  const { data, error } = await db().rpc('xp_stats', { p_ids: unique })
+  if (missingFunction(error)) return null
+  if (error) throw friendlyError(error)
+  return new Map(
+    ((data ?? []) as XpRow[]).map((r) => [
+      r.profile_id,
+      {
+        completedSwaps: r.completed_swaps,
+        activeSwaps: r.active_swaps,
+        activeListings: r.active_listings,
+        taughtCategories: r.taught_categories,
+        profileComplete: r.profile_complete,
+      },
+    ]),
+  )
+}
+
+export async function getCommunityStats(): Promise<CommunityStats | null> {
+  const { data, error } = await db().rpc('community_stats')
+  if (missingFunction(error)) return null
+  if (error) throw friendlyError(error)
+  const r = (Array.isArray(data) ? data[0] : data) as
+    | { swaps_completed_total: number; swaps_completed_week: number; swaps_accepted_open: number }
+    | undefined
+  return r
+    ? { swapsCompletedTotal: r.swaps_completed_total, swapsCompletedWeek: r.swaps_completed_week, swapsAcceptedOpen: r.swaps_accepted_open }
+    : null
 }

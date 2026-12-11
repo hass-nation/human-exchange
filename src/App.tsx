@@ -4,6 +4,7 @@ import { signOut } from './lib/data'
 import { LiveProvider, useLive } from './lib/live'
 import { SessionProvider, useSession } from './lib/session'
 import { isConfigured } from './lib/supabase'
+import { useXp, XpChip } from './lib/xp'
 import AuthScreen from './screens/AuthScreen'
 import GuestDemoScreen from './screens/GuestDemoScreen'
 import MarketScreen, { SampleMarketScreen } from './screens/MarketScreen'
@@ -12,6 +13,7 @@ import ExchangeScreen from './screens/ExchangeScreen'
 import ExchangesScreen from './screens/ExchangesScreen'
 import MatchesScreen from './screens/MatchesScreen'
 import ProfileScreen from './screens/ProfileScreen'
+import ProgressScreen from './screens/ProgressScreen'
 import SkillsScreen from './screens/SkillsScreen'
 
 export default function App() {
@@ -130,6 +132,7 @@ function Shell() {
 function SignedIn() {
   const { profile } = useSession()
   const { pending } = useLive()
+  const xp = useXp([profile!.id])
   const nav = (to: string, label: string, badge = 0) => (
     <NavLink to={to} end={to === '/'} className="nav-link">
       {label}
@@ -151,11 +154,13 @@ function SignedIn() {
           {nav('/market', 'Market')}
           {nav('/exchanges', 'Exchanges', pending)}
           {nav('/skills', 'My listings')}
+          {nav('/progress', 'Progress')}
         </nav>
         <div className="account-chip">
           <Link to="/profile" className="account-link" aria-label="Your profile">
             <Avatar name={profile!.displayName} size="small" />
             <span>{profile!.displayName}</span>
+            <XpChip stats={xp.get(profile!.id)} compact />
           </Link>
           <button className="text-button" onClick={() => void signOut()}>
             Sign out
@@ -171,6 +176,7 @@ function SignedIn() {
           <Route path="/exchanges/:id" element={<ExchangeScreen />} />
           <Route path="/skills" element={<SkillsScreen />} />
           <Route path="/profile" element={<ProfileScreen />} />
+          <Route path="/progress" element={<ProgressScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

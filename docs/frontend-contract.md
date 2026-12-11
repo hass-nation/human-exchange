@@ -36,6 +36,15 @@ Values sent: `availability_slots` is 1–4 of `weekday-morning`, `weekday-aftern
 
 The Market tab (`src/screens/MarketScreen.tsx`) reads only `discovery_listings`, the same view as Discover, and re-reads it every 30 seconds and whenever an exchange changes. Every figure is derived in the browser by `src/lib/market.ts`: per-category wants and offers, wants per offer, new listings per day for 14 days, and the viewer's own listings against the other side. The chart's daily candles come from `src/lib/marketHistory.ts`, replaying each open listing's `created_at`: the demand index is (wants + 1) ÷ (offers + 1), and volume is new listings that day. Because the view only returns open listings, withdrawn or completed listings are missing from history; a listings-history table or a `closed_at` column would make the chart exact. Price alerts live in `localStorage` (`hx:alerts:<user id>`), are checked only in the open tab when the market re-reads, and are never sent to the backend; server-side or email alerts would need a table and a scheduled job. Nothing is written and no score is stored. Listings are not in the realtime publication; adding `public.listings` to `supabase_realtime` would let the market update instantly instead of every 30 seconds.
 
+## Game (XP, community goals)
+
+`supabase/migrations/0004_xp.sql` adds two `security definer` functions, callable by signed-in users only:
+
+- `xp_stats(p_ids uuid[])` → per student: `completed_swaps`, `active_swaps` (accepted), `active_listings`, `taught_categories` (distinct categories of their offer listing in completed swaps), `profile_complete`. Up to 200 ids per call.
+- `community_stats()` → `swaps_completed_total`, `swaps_completed_week`, `swaps_accepted_open`.
+
+They return counts only, never partners, listings or messages. The XP formula lives in `src/lib/game.ts` so it can change without a migration. If the functions are missing (`PGRST202`), `getXpStats` and `getCommunityStats` return null: chips are hidden, the Progress page counts from the student's own rows, and the swaps goal is left out. Badges, quests, forecasts and alerts are computed in the browser and stored in `localStorage` only.
+
 ## Presentation
 
 - **Match reasons.** The matcher's reasons are shown with "Student A/B" replaced by "you" and the partner's name, and slot ids and meeting modes replaced by labels (`humanizeReason`). The facts themselves are unchanged.
