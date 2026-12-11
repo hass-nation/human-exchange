@@ -1,29 +1,31 @@
--- Human Exchange — synthetic demo seed (v1)
+-- Human Exchange — synthetic demo seed (v2 contract)
 --
--- Seeds three synthetic accounts and their listings so the demo loop works
--- without any manual setup:
+-- Three fictional accounts, their listings, one accepted swap with chat history
+-- and one pending proposal:
 --
---   Aisha  aisha@demo.humanexchange.test  DemoPass123!  proposer
---   Maya   maya@demo.humanexchange.test   DemoPass123!  recipient
---   Sam    sam@demo.humanexchange.test    DemoPass123!  third account (privacy check)
+--   Aisha  aisha@demo.example  DemoPass123!  proposer of the accepted swap
+--   Maya   maya@demo.example   DemoPass123!  recipient of the accepted swap
+--   Sam    sam@demo.example    DemoPass123!  third account (privacy check)
 --
--- Contents: 3 profiles, 9 listings (one paused so discovery can prove it is
--- filtered), 2 exchanges (one accepted with chat history, one proposed) and
--- 4 messages on the accepted exchange.
+-- Aisha offers Python and wants CV feedback. Maya offers CV feedback and wants
+-- Python help. The seeded exchange links all four of those listings, so the
+-- reciprocal match and the accepted swap are both visible on first sign-in.
 --
--- Idempotent by design: every demo row is deleted by its fixed UUID first, in
--- dependency order, then re-inserted. Re-running the file gives the same state.
--- Deleting the auth users cascades to profiles, listings, exchanges and
--- messages, but exchanges reference listings with ON DELETE RESTRICT, so the
--- dependent rows are removed explicitly before the users.
+-- The accepted exchange is inserted directly by this seed (no JWT, so
+-- auth.uid() is null and the "a client must start proposed" rule does not
+-- apply). Both confirmation timestamps stay null, so the status remains
+-- `accepted` and the two-party completion step can be demonstrated live.
 --
 -- All accounts, names and messages are synthetic. Nothing here is real
 -- adoption, real student verification, or a real exchange.
+--
+-- Re-runnable: every demo row is deleted by its fixed UUID in dependency order,
+-- then inserted again. The result is identical on every run.
 
 begin;
 
--- 1. Remove the previous demo state, dependency order: messages -> exchanges
---    -> listings -> profiles -> identities -> auth users.
+-- 1. Remove the previous demo state, dependency order:
+--    messages -> exchanges -> listings -> profiles -> identities -> auth users.
 delete from public.messages
 where sender_id in (
   '11111111-1111-4111-8111-111111111111',
@@ -71,8 +73,9 @@ where id in (
   '33333333-3333-4333-8333-333333333333'
 );
 
--- 2. Auth users. `crypt(..., gen_salt('bf'))` writes a bcrypt hash that GoTrue
---    (Supabase Auth) accepts for email + password sign-in.
+-- 2. Auth users. `crypt(..., gen_salt('bf'))` writes the bcrypt hash GoTrue
+--    (Supabase Auth) accepts for email + password sign-in. The demo emails use
+--    the reserved .example domain; there is no real mailbox behind them.
 insert into auth.users (
   instance_id,
   id,
@@ -96,7 +99,7 @@ values
     '11111111-1111-4111-8111-111111111111',
     'authenticated',
     'authenticated',
-    'aisha@demo.humanexchange.test',
+    'aisha@demo.example',
     crypt('DemoPass123!', gen_salt('bf')),
     now() - interval '9 days',
     now() - interval '9 days',
@@ -113,7 +116,7 @@ values
     '22222222-2222-4222-8222-222222222222',
     'authenticated',
     'authenticated',
-    'maya@demo.humanexchange.test',
+    'maya@demo.example',
     crypt('DemoPass123!', gen_salt('bf')),
     now() - interval '8 days',
     now() - interval '8 days',
@@ -130,7 +133,7 @@ values
     '33333333-3333-4333-8333-333333333333',
     'authenticated',
     'authenticated',
-    'sam@demo.humanexchange.test',
+    'sam@demo.example',
     crypt('DemoPass123!', gen_salt('bf')),
     now() - interval '4 days',
     now() - interval '4 days',
@@ -164,7 +167,7 @@ values
     'email',
     jsonb_build_object(
       'sub', '11111111-1111-4111-8111-111111111111',
-      'email', 'aisha@demo.humanexchange.test',
+      'email', 'aisha@demo.example',
       'email_verified', true
     ),
     now() - interval '9 days',
@@ -178,7 +181,7 @@ values
     'email',
     jsonb_build_object(
       'sub', '22222222-2222-4222-8222-222222222222',
-      'email', 'maya@demo.humanexchange.test',
+      'email', 'maya@demo.example',
       'email_verified', true
     ),
     now() - interval '8 days',
@@ -192,7 +195,7 @@ values
     'email',
     jsonb_build_object(
       'sub', '33333333-3333-4333-8333-333333333333',
-      'email', 'sam@demo.humanexchange.test',
+      'email', 'sam@demo.example',
       'email_verified', true
     ),
     now() - interval '4 days',
@@ -202,39 +205,56 @@ values
 on conflict do nothing;
 
 -- 4. Profiles. The schema creates a profile row when an auth user is inserted;
---    these upserts set the demo display name, bio and preferences on top.
-insert into public.profiles (id, display_name, bio, campus_label, remote_preference)
+--    these upserts set the demo display name, bio, interests and preferences.
+insert into public.profiles (
+  id,
+  display_name,
+  bio,
+  campus_label,
+  remote_preference,
+  interests
+)
 values
   (
     '11111111-1111-4111-8111-111111111111',
     'Aisha',
     'Second-year computer science student. I like getting people past the first scary week of Python.',
     'North Campus',
-    'either'
+    'either',
+    array['python', 'study habits', 'open source']
   ),
   (
     '22222222-2222-4222-8222-222222222222',
     'Maya',
     'Final-year design student. I review CVs for friends and want to learn enough Python for data work.',
     'North Campus',
-    'either'
+    'either',
+    array['design', 'careers', 'data']
   ),
   (
     '33333333-3333-4333-8333-333333333333',
     'Sam',
     'First-year economics student. Happy to explain statistics basics and tidy up data in a spreadsheet.',
     'Riverside Campus',
-    'remote'
+    'remote',
+    array['statistics', 'writing', 'economics']
   )
 on conflict (id) do update
 set display_name = excluded.display_name,
     bio = excluded.bio,
     campus_label = excluded.campus_label,
-    remote_preference = excluded.remote_preference;
+    remote_preference = excluded.remote_preference,
+    interests = excluded.interests;
 
--- 5. Listings. Aisha offers Python and wants CV feedback; Maya offers CV
---    feedback and wants Python. That pair is the reciprocal match.
---    L04 is paused on purpose: discovery must not show it.
+-- 5. Listings.
+--    The first four form the reciprocal match and the seeded accepted swap:
+--      Aisha offer   aaaaaaa1-...0001  Python
+--      Aisha request aaaaaaa1-...0002  CV feedback
+--      Maya  offer   bbbbbbb2-...0001  CV feedback
+--      Maya  request bbbbbbb2-...0002  Python help
+--    The rest give discovery and ranking something to work with. One listing is
+--    paused on purpose: discovery must hide it, but its owner and any exchange
+--    participant must still be able to read it.
 insert into public.listings (
   id,
   owner_id,
@@ -242,7 +262,7 @@ insert into public.listings (
   title,
   category,
   tags,
-  availability,
+  availability_slots,
   session_minutes,
   delivery_mode,
   status,
@@ -255,39 +275,52 @@ values
     '11111111-1111-4111-8111-111111111111',
     'offer',
     'Python',
-    'coding',
-    array['python', 'debugging', 'beginners'],
-    'weekday_evening',
+    'Programming',
+    array['python', 'debugging'],
+    array['weekday-evening'],
     60,
     'either',
     'active',
-    now() - interval '7 days'
+    now() - interval '9 days'
   ),
   (
     'aaaaaaa1-0000-4000-8000-000000000002',
     '11111111-1111-4111-8111-111111111111',
     'request',
     'CV feedback',
-    'career',
-    array['cv', 'internships'],
-    'weekend',
+    'Careers',
+    array['cv', 'careers'],
+    array['weekday-evening', 'weekend'],
     45,
     'remote',
     'active',
-    now() - interval '7 days'
+    now() - interval '9 days'
   ),
   (
     'aaaaaaa1-0000-4000-8000-000000000003',
     '11111111-1111-4111-8111-111111111111',
     'offer',
-    'Study plans that survive exam week',
-    'study_skills',
-    array['planning', 'exams'],
-    'weekday_day',
+    'Study plans',
+    'Study skills',
+    array['study', 'planning'],
+    array['weekday-morning'],
     30,
     'remote',
     'active',
-    now() - interval '6 days'
+    now() - interval '8 days'
+  ),
+  (
+    'aaaaaaa1-0000-4000-8000-000000000004',
+    '11111111-1111-4111-8111-111111111111',
+    'request',
+    'Essay structure',
+    'Writing',
+    array['essays', 'writing'],
+    array['weekend'],
+    30,
+    'remote',
+    'active',
+    now() - interval '8 days'
   ),
   -- Maya
   (
@@ -295,63 +328,62 @@ values
     '22222222-2222-4222-8222-222222222222',
     'offer',
     'CV feedback',
-    'career',
-    array['cv', 'portfolio', 'design'],
-    'weekend',
+    'Careers',
+    array['cv', 'portfolio'],
+    array['weekday-evening', 'weekend'],
     45,
     'remote',
     'active',
-    now() - interval '6 days'
+    now() - interval '8 days'
   ),
   (
     'bbbbbbb2-0000-4000-8000-000000000002',
     '22222222-2222-4222-8222-222222222222',
     'request',
     'Python help',
-    'coding',
-    array['python', 'pandas'],
-    'weekday_evening',
+    'Programming',
+    array['python', 'data'],
+    array['weekday-evening'],
     60,
-    'remote',
+    'either',
     'active',
-    now() - interval '6 days'
+    now() - interval '8 days'
   ),
   (
     'bbbbbbb2-0000-4000-8000-000000000003',
     '22222222-2222-4222-8222-222222222222',
     'offer',
-    'Figma layout review before you submit',
-    'design',
+    'Figma review',
+    'Design',
     array['figma', 'layout'],
-    'flexible',
+    array['weekend'],
     30,
     'remote',
     'active',
-    now() - interval '5 days'
+    now() - interval '7 days'
   ),
-  -- Paused: proves the discovery view filters by status.
   (
     'bbbbbbb2-0000-4000-8000-000000000004',
     '22222222-2222-4222-8222-222222222222',
     'request',
-    'Conversational Spanish practice',
-    'languages',
-    array['spanish', 'conversation'],
-    'flexible',
+    'Spanish practice',
+    'Languages',
+    array['spanish'],
+    array['weekday-afternoon'],
     30,
     'either',
     'paused',
-    now() - interval '5 days'
+    now() - interval '7 days'
   ),
   -- Sam
   (
     'ccccccc3-0000-4000-8000-000000000001',
     '33333333-3333-4333-8333-333333333333',
     'offer',
-    'Statistics and spreadsheet basics',
-    'science',
+    'Statistics',
+    'Maths',
     array['statistics', 'spreadsheets'],
-    'weekday_day',
+    array['weekday-afternoon'],
     45,
     'either',
     'active',
@@ -361,10 +393,10 @@ values
     'ccccccc3-0000-4000-8000-000000000002',
     '33333333-3333-4333-8333-333333333333',
     'request',
-    'Proofreading for essays',
-    'writing',
+    'Proofreading',
+    'Writing',
     array['proofreading', 'essays'],
-    'weekend',
+    array['weekend'],
     30,
     'remote',
     'active',
@@ -372,78 +404,84 @@ values
   );
 
 -- 6. Exchanges.
---    E1: Aisha -> Maya, accepted, with chat history (the demo loop).
---    E2: Sam -> Aisha, still proposed. Maya is not a participant, so Maya's
---        inbox must not show it.
+--    E1: Aisha -> Maya, accepted, with chat history (the demo loop). Both
+--        confirmation timestamps stay null so status is still `accepted`.
+--    E2: Sam -> Aisha, proposed. Sam is not a participant in E1 and Maya is not
+--        a participant in E2, so each is invisible to the other.
 insert into public.exchanges (
   id,
-  offer_listing_id,
-  request_listing_id,
   proposer_id,
   recipient_id,
+  proposer_offer_listing_id,
+  proposer_request_listing_id,
+  recipient_offer_listing_id,
+  recipient_request_listing_id,
   status,
-  proposer_completed,
-  recipient_completed,
+  proposer_confirmed_at,
+  recipient_confirmed_at,
   created_at,
-  responded_at
+  updated_at
 )
 values
   (
     'ddddddd1-0000-4000-8000-000000000001',
-    'aaaaaaa1-0000-4000-8000-000000000001', -- Aisha: Python offer
-    'bbbbbbb2-0000-4000-8000-000000000002', -- Maya: Python request
     '11111111-1111-4111-8111-111111111111',
     '22222222-2222-4222-8222-222222222222',
+    'aaaaaaa1-0000-4000-8000-000000000001', -- Aisha: Python offer
+    'aaaaaaa1-0000-4000-8000-000000000002', -- Aisha: CV feedback request
+    'bbbbbbb2-0000-4000-8000-000000000001', -- Maya: CV feedback offer
+    'bbbbbbb2-0000-4000-8000-000000000002', -- Maya: Python help request
     'accepted',
-    false,
-    false,
+    null,
+    null,
     now() - interval '2 days',
     now() - interval '2 days' + interval '25 minutes'
   ),
   (
     'ddddddd1-0000-4000-8000-000000000002',
-    'ccccccc3-0000-4000-8000-000000000001', -- Sam: statistics offer
-    'aaaaaaa1-0000-4000-8000-000000000002', -- Aisha: CV feedback request
     '33333333-3333-4333-8333-333333333333',
     '11111111-1111-4111-8111-111111111111',
+    'ccccccc3-0000-4000-8000-000000000001', -- Sam: Statistics offer
+    'ccccccc3-0000-4000-8000-000000000002', -- Sam: Proofreading request
+    'aaaaaaa1-0000-4000-8000-000000000003', -- Aisha: Study plans offer
+    'aaaaaaa1-0000-4000-8000-000000000004', -- Aisha: Essay structure request
     'proposed',
-    false,
-    false,
+    null,
+    null,
     now() - interval '1 day',
-    null
+    now() - interval '1 day'
   );
 
--- 7. Chat history for the accepted exchange (E1 only; a proposed exchange has
---    no chat yet).
+-- 7. Chat history for the accepted exchange. A proposed exchange has no chat.
 insert into public.messages (id, exchange_id, sender_id, body, created_at)
 values
   (
     'eeeeeee1-0000-4000-8000-000000000001',
     'ddddddd1-0000-4000-8000-000000000001',
-    '22222222-2222-4222-8222-222222222222',
-    'Hi Aisha, thanks for accepting. I have a dataset of survey answers I need to clean up.',
+    '11111111-1111-4111-8111-111111111111',
+    'Hi Maya, thanks for accepting. Wednesdays after 6 work for me. What do you want to cover first?',
     now() - interval '2 days' + interval '26 minutes'
   ),
   (
     'eeeeeee1-0000-4000-8000-000000000002',
     'ddddddd1-0000-4000-8000-000000000001',
-    '11111111-1111-4111-8111-111111111111',
-    'Happy to help. Do you have Python installed, or do you want to use the browser version?',
+    '22222222-2222-4222-8222-222222222222',
+    'Wednesdays are good. I have a survey dataset I need to clean up, so pandas basics would help.',
     now() - interval '2 days' + interval '31 minutes'
   ),
   (
     'eeeeeee1-0000-4000-8000-000000000003',
     'ddddddd1-0000-4000-8000-000000000001',
-    '22222222-2222-4222-8222-222222222222',
-    'Browser version for now. I can do Thursday 7pm if that works for you.',
-    now() - interval '2 days' + interval '54 minutes'
+    '11111111-1111-4111-8111-111111111111',
+    'Easy. Send me the file before we meet and I will look at the columns. Can you review my CV in return?',
+    now() - interval '2 days' + interval '40 minutes'
   ),
   (
     'eeeeeee1-0000-4000-8000-000000000004',
     'ddddddd1-0000-4000-8000-000000000001',
-    '11111111-1111-4111-8111-111111111111',
-    'Thursday 7pm works. Send me the CV before then and I will write notes on it.',
-    now() - interval '2 days' + interval '63 minutes'
+    '22222222-2222-4222-8222-222222222222',
+    'Yes, send the CV over too. I will mark it up before Wednesday.',
+    now() - interval '2 days' + interval '44 minutes'
   );
 
 commit;
