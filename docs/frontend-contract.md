@@ -1,6 +1,6 @@
 # Frontend ↔ Supabase contract
 
-This is exactly what the frontend (`src/lib/data.ts`) reads and writes. It follows the README data model and the shared matching contract (`src/domain/matching.ts`). Items marked **PROPOSED** are not in the README yet. Backend: please confirm or rename them, and the frontend will follow.
+The UI targets the backend on `freebuff/afbe5cbe6f20a1ba4d840a77`: `supabase/migrations/0001–0003` and that branch's `docs/FRONTEND_CONTRACT.md`. All database access lives in `src/lib/data.ts`. Screens never call Supabase directly.
 
 ## Environment
 
@@ -8,99 +8,41 @@ This is exactly what the frontend (`src/lib/data.ts`) reads and writes. It follo
 |---|---|
 | `VITE_SUPABASE_URL` | Project URL |
 | `VITE_SUPABASE_ANON_KEY` | Anon / publishable key |
+| `VITE_DEMO_PASSWORD` | Optional. Enables one-click sign-in for the seeded demo accounts. It ships in the bundle, so use it only for those synthetic accounts. |
 
-Copy `.env.example` to `.env.local`. **Never** put a service-role key in a `VITE_` variable: Vite ships those to the browser. `.env*` files are git-ignored.
+Copy `.env.example` to `.env.local`. Never put a service-role key in a `VITE_` variable.
 
-## Tables and columns used
+## What the UI calls
 
-### `profiles`
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK = `auth.users.id` | Client upserts its own row after sign-up (onboarding). |
-| `display_name` | text not null | ≤ 40 chars in the UI |
-| `bio` | text | ≤ 280 chars in the UI |
-| `campus_label` | text null | Broad label only |
-| `remote_preference` | text | `remote` \| `in_person` \| `either` |
-| `interests` | text[] | **PROPOSED**: in the README "Must build" list but missing from the table |
-
-There are no verification fields, and the UI never shows a "verified" badge.
-
-### `listings`
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK default `gen_random_uuid()` | |
-| `owner_id` | uuid → profiles.id | Client sets it to `auth.uid()`. RLS must enforce this. |
-| `kind` | text | `offer` \| `request` |
-| `title` | text | 3–60 chars |
-| `category` | text | Free text. The UI offers: Programming, Careers, Languages, Maths, Writing, Design, Music, Study skills |
-| `tags` | text[] | Client lower-cases and de-duplicates |
-| `availability_slots` | text[] | `weekday-morning` \| `weekday-afternoon` \| `weekday-evening` \| `weekend` |
-| `session_minutes` | int | 15 / 30 / 45 / 60 / 90 |
-| `delivery_mode` | text | `remote` \| `in_person` \| `either` |
-| `status` | text | `active` \| `paused` (**PROPOSED** values) |
-| `created_at` | timestamptz default now() | |
-
-### `exchanges`
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid PK | |
-| `proposer_id`, `recipient_id` | uuid | Client sets `proposer_id = auth.uid()` |
-| `proposer_offer_listing_id`, `proposer_request_listing_id` | uuid | Must be owned by the proposer, with kinds offer and request |
-| `recipient_offer_listing_id`, `recipient_request_listing_id` | uuid | Must be owned by the recipient, with kinds offer and request |
-| `status` | text | `proposed` \| `accepted` \| `declined` \| `cancelled` \| `completed` |
-| `created_at`, `updated_at` | timestamptz | The client orders by `updated_at`, so please maintain it with a trigger |
-| `proposer_confirmed_at`, `recipient_confirmed_at` | timestamptz null | **PROPOSED**: needed for two-party completion |
-
-### `messages`
-`id`, `exchange_id`, `sender_id`, `body` (1–2000 chars), `created_at`. Client sets `sender_id = auth.uid()`.
-
-## Writes the client makes
-
-| Action | Call | Who may do it (RLS / trigger should enforce) |
-|---|---|---|
-| Onboarding / edit profile | `upsert profiles` | Only your own row |
-| Post listing | `insert listings` | `owner_id = auth.uid()` |
-| Pause / resume listing | `update listings set status` | Owner only |
-| Propose | `insert exchanges` with status `proposed` | `proposer_id = auth.uid()`; ownership and kinds as above; the two users differ |
-| Accept / decline | `update exchanges set status` | Recipient only, from `proposed` |
-| Withdraw | `update … status='cancelled'` | Proposer, from `proposed` |
-| Cancel | `update … status='cancelled'` | Either participant, from `accepted` |
-| Confirm complete | `update … set <my>_confirmed_at = now()`; if the other side already confirmed, also sets `status='completed'` | Each participant may set only their own column, and only while `accepted`. **Suggest a trigger that sets `completed` when both are non-null**, so the client isn't trusted with that transition. |
-| Send message | `insert messages` | `sender_id = auth.uid()`, sender is a participant, exchange is `accepted` |
-
-All `insert`/`update` calls use `.select().single()`, so the policies must also allow the caller to `select` the row they wrote.
-
-## Reads
-
-- `listings where status = 'active'` (discovery and matching), optionally filtered by `category` and `delivery_mode in (X, 'either')`.
-- `profiles where id in (…)`: display fields of listing owners and exchange partners.
-- `listings where id in (…)`: the four listings of my exchanges, **including paused ones**. Suggested policy: an owner can read their own listings; participants can read listings referenced by their exchanges.
-- `exchanges`: no filter. The client relies on RLS to return only rows where I'm a participant.
-- `messages where exchange_id = …`.
-
-An unrelated signed-in user opening `/#/exchanges/<id>` gets an empty result from RLS. The UI shows "Exchange not found", which doesn't reveal whether the exchange exists.
-
-## Realtime
-
-The client subscribes to `postgres_changes` on:
-- `messages`, `INSERT`, filter `exchange_id=eq.<id>`
-- `exchanges`, `*` (no filter; RLS scopes delivery)
-
-Both tables need to be in the `supabase_realtime` publication. RLS `select` policies determine who receives events.
-
-## Not persisted
-
-- Match scores: matches are computed in the browser with `findReciprocalMatches`.
-- **Pass** on a suggestion: stored in this browser's `localStorage` only, so the other student is never notified. Declining a *proposal* is persisted (`status = 'declined'`).
-
-## Demo accounts
-
-The sign-in screen has a quick switcher for three synthetic accounts. These must exist in Supabase Auth, with profiles but **no listings**, so the demo can show them being posted:
-
-| Email | Role in demo |
+| Purpose | Call |
 |---|---|
-| `aisha@demo.example` | Posts "Python help" / wants "CV feedback" |
-| `maya@demo.example` | Posts "CV feedback" / wants "Python help" |
-| `sam@demo.example` | Third account: must not see Aisha and Maya's exchange |
+| Board, stats, matching | `discovery_listings` view (active listings plus owner profile fields) |
+| My listings | `listings` where `owner_id = me`, `status <> 'archived'` |
+| Post / pause / resume | `insert listings`; `update listings set status` |
+| Profile | `profiles` select / upsert. The row is created by the backend's sign-up trigger. |
+| Propose | `rpc('propose_exchange', { p_offer_listing_id, p_request_listing_id })` with my offer and their request |
+| Accept / decline | `rpc('respond_to_exchange', { p_exchange_id, p_accept })` |
+| Withdraw / cancel | `rpc('cancel_exchange', { p_exchange_id })` |
+| Confirm completion | `rpc('confirm_exchange_completion', { p_exchange_id })`. The backend sets `completed` once both sides confirm. |
+| Inbox / detail | `exchanges` (RLS: participants only), plus `profiles` and `listings` by id |
+| Chat | `messages` select / insert; realtime `INSERT` filtered by `exchange_id` |
+| Live updates | One app-wide realtime subscription to `exchanges`. It drives the nav badge, toasts and screen refreshes. |
 
-No password is committed. If `VITE_DEMO_PASSWORD` is set at build time, the switcher signs in with one click. That value is shipped to the browser, so use it only for these throwaway synthetic accounts. When a demo account has no listings, "My listings" offers to post the scripted listings (`src/lib/demo.ts`).
+Database errors are mapped to student-facing text in `friendlyError` (`src/lib/data.ts`), following the backend's error map. The original message is logged to the console.
+
+## Skills market
+
+The Market tab (`src/screens/MarketScreen.tsx`) reads only `discovery_listings`, the same view as Discover, and re-reads it every 30 seconds and whenever an exchange changes. Every figure is derived in the browser by `src/lib/market.ts`: per-category wants and offers, wants per offer, new listings per day for 14 days, and the viewer's own listings against the other side. Nothing is written and no score is stored. Listings are not in the realtime publication; adding `public.listings` to `supabase_realtime` would let the market update instantly instead of every 30 seconds.
+
+## How the UI adapts the schema
+
+- **Availability.** The schema stores one value per listing: `weekday_day`, `weekday_evening`, `weekend` or `flexible`. The shared matcher compares slot arrays, so a listing maps to `[availability]`, and `flexible` maps to all three concrete slots.
+- **Exchange legs.** The schema stores one leg: the proposer's offer and the recipient's request. The UI proposes the viewer's offer for the partner's request. The return leg, what the recipient teaches back, is re-derived on the exchange page from both students' current active listings, using the same matcher (`returnLeg` in `src/lib/suggestions.ts`). If no current listing pair fits, for example because one was paused, the page asks them to agree it in chat rather than guessing.
+- **Match reasons.** The matcher's reasons are shown with "Student A/B" replaced by "you" and the partner's name, and with stored identifiers replaced by labels (`humanizeReason`). The facts themselves are unchanged.
+- **Pass** only hides a suggestion in this browser (`localStorage`). Nothing is sent to the other student.
+
+## Open decisions (team)
+
+1. **The matcher and the seed disagree.** `src/domain/matching.ts` requires one availability slot shared by all four listings. In the backend seed, the Python leg is `weekday_evening` and the CV leg is `weekend`, so **Aisha and Maya get no match from the seeded data**. A test in `src/lib/suggestions.test.ts` asserts the current behaviour. Fix either by checking availability per leg in the matcher (each session needs its own shared time), or by moving the seed's CV listings to `weekday_evening`.
+2. **The seed already has an accepted Aisha→Maya exchange** on the Python leg, so step 4 of the demo ("Aisha proposes, Maya accepts") can't happen on fresh seed data. The match card shows "Open exchange" instead. For the live demo, reset that exchange or drop it from the seed.
+3. **Two-leg vs four-leg exchanges.** The README now describes four listing IDs per exchange; the schema has two. The UI works with two and derives the return leg. Persisting all four would make the return leg exact.

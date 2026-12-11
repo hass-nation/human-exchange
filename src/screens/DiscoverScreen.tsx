@@ -6,32 +6,35 @@ import {
   ErrorBox,
   KindBadge,
   SectionHeading,
-  Spinner,
+  Skeleton,
   Tags,
-  slotsShort,
+  availabilityText,
   useLoad,
+  useTitle,
 } from '../components/ui'
 import { findReciprocalMatches } from '../domain/matching'
-import { getProfiles, listActiveListings } from '../lib/data'
+import { listBoard, listMyExchanges } from '../lib/data'
+import { useLive } from '../lib/live'
 import { useMe } from '../lib/session'
 import { suggestionsFor } from '../lib/suggestions'
-import type { DeliveryMode, ListingKind } from '../lib/types'
-import { CATEGORIES, DELIVERY_LABELS } from '../lib/types'
+import type { Category, DeliveryMode, ListingKind } from '../lib/types'
+import { CATEGORIES, DELIVERY_LABELS, categoryLabel } from '../lib/types'
 import { WelcomeArt } from './AuthScreen'
 
 export default function DiscoverScreen() {
-  const { userId } = useMe()
-  const [category, setCategory] = useState('')
+  useTitle('Discover')
+  const { userId, profile } = useMe()
+  const { version } = useLive()
+  const [category, setCategory] = useState<Category | ''>('')
   const [delivery, setDelivery] = useState<DeliveryMode | ''>('')
   const [kind, setKind] = useState<ListingKind | ''>('')
 
-  // One fetch of active listings powers the stats, the match count and the board.
+  // One read of the board powers the stats, the checklist and the grid.
   const { data, error, loading, reload } = useLoad(async () => {
-    const listings = await listActiveListings()
-    const profiles = await getProfiles(listings.map((l) => l.ownerId))
-    const matchCount = suggestionsFor(userId, findReciprocalMatches(listings), [], new Set()).length
-    return { listings, profiles, matchCount }
-  }, [userId])
+    const [{ listings, profiles }, exchanges] = await Promise.all([listBoard(), listMyExchanges()])
+    const matchCount = suggestionsFor(userId, findReciprocalMatches(listings), exchanges, new Set()).length
+    return { listings, profiles, matchCount, exchanges }
+  }, [userId, version])
 
   const board =
     data?.listings.filter(
@@ -49,6 +52,20 @@ export default function DiscoverScreen() {
     setKind('')
   }
 
+  const mine = data?.listings.filter((l) => l.ownerId === userId) ?? []
+  const steps = data && [
+    { done: profile.bio.trim().length > 0, label: 'Add a short bio', to: '/profile' },
+    { done: mine.some((l) => l.kind === 'offer'), label: 'Post something you can teach', to: '/skills?new=offer' },
+    { done: mine.some((l) => l.kind === 'request'), label: 'Post something you want to learn', to: '/skills?new=request' },
+    { done: data.matchCount > 0 || data.exchanges.length > 0, label: 'Get a two-way match', to: '/matches' },
+    {
+      done: data.exchanges.some((e) => e.status === 'accepted' || e.status === 'completed'),
+      label: 'Agree a swap and chat',
+      to: '/exchanges',
+    },
+  ]
+  const remaining = steps?.filter((s) => !s.done).length ?? 0
+
   return (
     <>
       <section className="welcome">
@@ -62,7 +79,7 @@ export default function DiscoverScreen() {
           <p className="welcome-copy">
             Share a skill, find someone to learn from, and make the exchange fair for both of you.
           </p>
-          <Link className="button button-dark" to="/skills?new=1">
+          <Link className="button button-dark" to="/skills?new=offer">
             ＋ Post a skill
           </Link>
         </div>
@@ -90,6 +107,33 @@ export default function DiscoverScreen() {
         </div>
       </section>
 
+      {steps && remaining > 0 && (
+        <section className="checklist" aria-label="Getting started">
+          <div className="checklist-head">
+            <p className="eyebrow">Getting started</p>
+            <span className="result-count">
+              {steps.length - remaining} of {steps.length} done
+            </span>
+          </div>
+          <div className="checklist-bar" aria-hidden="true">
+            <span style={{ width: `${((steps.length - remaining) / steps.length) * 100}%` }} />
+          </div>
+          <ol>
+            {steps.map((s) => (
+              <li key={s.label} className={s.done ? 'done' : ''}>
+                <span className="check" aria-hidden="true">{s.done ? '✓' : ''}</span>
+                {s.done ? (
+                  <span>{s.label}</span>
+                ) : (
+                  <Link to={s.to}>{s.label} →</Link>
+                )}
+                <span className="sr-only">{s.done ? '(done)' : '(to do)'}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
       <SectionHeading
         eyebrow="Find your next exchange"
         title="Skills on the board"
@@ -98,10 +142,12 @@ export default function DiscoverScreen() {
       <div className="filters">
         <label className="filter-select">
           <span>Category</span>
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <select value={category} onChange={(e) => setCategory(e.target.value as Category | '')}>
             <option value="">All skills</option>
             {CATEGORIES.map((c) => (
-              <option key={c}>{c}</option>
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
             ))}
           </select>
         </label>
@@ -130,7 +176,7 @@ export default function DiscoverScreen() {
         </button>
       </div>
 
-      {loading && <Spinner />}
+      {loading && <Skeleton count={6} />}
       {error && <ErrorBox message={error} onRetry={reload} />}
       {data && board.length === 0 && (
         <Empty icon="⌕" title="No listings match those filters">
@@ -140,7 +186,7 @@ export default function DiscoverScreen() {
           </button>
         </Empty>
       )}
-      {board.length > 0 && (
+      {!loading && board.length > 0 && (
         <div className="listing-grid">
           {board.map((l) => {
             const owner = data?.profiles.get(l.ownerId)
@@ -149,7 +195,7 @@ export default function DiscoverScreen() {
               <article className="listing-card" key={l.id}>
                 <div className="card-topline">
                   <KindBadge kind={l.kind} />
-                  <span className="category-label">{l.category}</span>
+                  <span className="category-label">{categoryLabel(l.category)}</span>
                 </div>
                 <h3>{l.title}</h3>
                 <Tags tags={l.tags} />
@@ -165,7 +211,7 @@ export default function DiscoverScreen() {
                       <small>{owner?.campusLabel ?? 'Campus details private'}</small>
                     </span>
                   </div>
-                  <span className="availability">{slotsShort(l.availabilitySlots)}</span>
+                  <span className="availability">{availabilityText(l)}</span>
                 </div>
               </article>
             )

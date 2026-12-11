@@ -1,9 +1,12 @@
 import { HashRouter, Link, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { Avatar, ErrorBox, Spinner } from './components/ui'
 import { signOut } from './lib/data'
+import { LiveProvider, useLive } from './lib/live'
 import { SessionProvider, useSession } from './lib/session'
 import { isConfigured } from './lib/supabase'
+import AuthScreen from './screens/AuthScreen'
 import GuestDemoScreen from './screens/GuestDemoScreen'
+import MarketScreen, { SampleMarketScreen } from './screens/MarketScreen'
 import DiscoverScreen from './screens/DiscoverScreen'
 import ExchangeScreen from './screens/ExchangeScreen'
 import ExchangesScreen from './screens/ExchangesScreen'
@@ -19,8 +22,16 @@ export default function App() {
           <Shell />
         </SessionProvider>
       ) : (
-        <Frame>
-          <NotConfigured />
+        <Frame nav={<GuestNav signIn={false} />}>
+          <Routes>
+            <Route path="/setup" element={<NotConfigured />} />
+            <Route
+              path="*"
+              element={
+                <SampleMarketScreen note="Sign-in isn't connected on this deployment yet, so this is the sample market with fictional students." />
+              }
+            />
+          </Routes>
         </Frame>
       )}
     </HashRouter>
@@ -41,15 +52,36 @@ export function Brand() {
 }
 
 /** Signed-out / setup layout: brand bar, content, footer. */
-function Frame({ children }: { children: React.ReactNode }) {
+function Frame({ children, nav }: { children: React.ReactNode; nav?: React.ReactNode }) {
   return (
     <div className="app-shell">
       <header className="topbar">
         <Brand />
+        {nav}
       </header>
       <main className="page">{children}</main>
       <Footer />
     </div>
+  )
+}
+
+function GuestNav({ signIn = true }: { signIn?: boolean }) {
+  return (
+    <nav className="main-nav" aria-label="Main navigation">
+      {signIn && (
+        <NavLink to="/" end className="nav-link">
+          Tour
+        </NavLink>
+      )}
+      <NavLink to={signIn ? '/market' : '/'} end className="nav-link">
+        Market
+      </NavLink>
+      {signIn && (
+        <NavLink to="/signin" className="nav-link">
+          Sign in
+        </NavLink>
+      )}
+    </nav>
   )
 }
 
@@ -67,7 +99,18 @@ function Shell() {
   const { loading, session, profile, profileError, reloadProfile } = useSession()
 
   if (loading) return <Frame><Spinner /></Frame>
-  if (!session) return <Frame><GuestDemoScreen /></Frame>
+  if (!session) {
+    return (
+      <Frame nav={<GuestNav />}>
+        <Routes>
+          <Route path="/" element={<GuestDemoScreen />} />
+          <Route path="/market" element={<SampleMarketScreen />} />
+          <Route path="/signin" element={<AuthScreen />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Frame>
+    )
+  }
   if (profileError) {
     return (
       <Frame>
@@ -77,9 +120,24 @@ function Shell() {
   }
   if (!profile) return <Frame><ProfileScreen onboarding /></Frame>
 
-  const nav = (to: string, label: string) => (
+  return (
+    <LiveProvider userId={profile.id}>
+      <SignedIn />
+    </LiveProvider>
+  )
+}
+
+function SignedIn() {
+  const { profile } = useSession()
+  const { pending } = useLive()
+  const nav = (to: string, label: string, badge = 0) => (
     <NavLink to={to} end={to === '/'} className="nav-link">
       {label}
+      {badge > 0 && (
+        <span className="nav-count" aria-label={`${badge} waiting for you`}>
+          {badge}
+        </span>
+      )}
     </NavLink>
   )
 
@@ -90,13 +148,14 @@ function Shell() {
         <nav className="main-nav" aria-label="Main navigation">
           {nav('/', 'Discover')}
           {nav('/matches', 'Matches')}
-          {nav('/exchanges', 'Exchanges')}
+          {nav('/market', 'Market')}
+          {nav('/exchanges', 'Exchanges', pending)}
           {nav('/skills', 'My listings')}
         </nav>
         <div className="account-chip">
           <Link to="/profile" className="account-link" aria-label="Your profile">
-            <Avatar name={profile.displayName} size="small" />
-            <span>{profile.displayName}</span>
+            <Avatar name={profile!.displayName} size="small" />
+            <span>{profile!.displayName}</span>
           </Link>
           <button className="text-button" onClick={() => void signOut()}>
             Sign out
@@ -107,6 +166,7 @@ function Shell() {
         <Routes>
           <Route path="/" element={<DiscoverScreen />} />
           <Route path="/matches" element={<MatchesScreen />} />
+          <Route path="/market" element={<MarketScreen />} />
           <Route path="/exchanges" element={<ExchangesScreen />} />
           <Route path="/exchanges/:id" element={<ExchangeScreen />} />
           <Route path="/skills" element={<SkillsScreen />} />
