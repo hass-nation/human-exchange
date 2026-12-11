@@ -54,16 +54,13 @@ student:
 
 | Exchange | Participants | Status | Listing ids (proposer offer / request, recipient offer / request) |
 |---|---|---|---|
-| `ddddddd1-0000-4000-8000-000000000001` | Aisha → Maya | `accepted` | Aisha Python, Aisha CV feedback, Maya CV feedback, Maya Python help |
 | `ddddddd1-0000-4000-8000-000000000002` | Sam → Aisha | `proposed` | Sam Statistics, Sam Proofreading, Aisha Study plans, Aisha Essay structure |
 
-The accepted swap has four messages from both sides. Both confirmation
-timestamps are null, so the status is still `accepted` and the two-party
-completion step can be shown live.
-
-The seed writes the accepted row directly, with no JWT, so `auth.uid()` is null
-and the trigger's "a new exchange from a signed-in client must start as
-`proposed`" rule does not apply. A browser session can never take that path.
+There is deliberately no Aisha → Maya exchange. The demo creates it live in
+step 4, and the database allows only one live (`proposed` or `accepted`)
+exchange per set of four listings, so a seeded one would make Aisha's proposal
+fail with "You already have an open swap for these two skills." Re-running the
+seed deletes every demo exchange and message, which resets the demo.
 
 ## Six-step demo
 
@@ -77,7 +74,7 @@ and the trigger's "a new exchange from a signed-in client must start as
    the other window.
 6. Aisha confirms completion. Maya confirms. The status becomes `completed`.
 
-Then sign in as **Sam** and open the Aisha–Maya exchange id directly. RLS
+Then copy the Aisha–Maya exchange URL, sign in as **Sam** and open it. RLS
 returns nothing and the UI shows “Exchange not found”.
 
 ## Reset
@@ -95,8 +92,8 @@ also runs it when `[db.seed] sql_paths = ["./seed.sql"]` is set in
 
 | Signed in as | Visible exchanges |
 |---|---|
-| Aisha | the accepted swap with Maya, and Sam's proposal |
-| Maya | the accepted swap with Aisha only |
+| Aisha | Sam's proposal (plus the swap with Maya once she proposes it) |
+| Maya | nothing until Aisha proposes |
 | Sam | his own proposal to Aisha only |
 
 ## Notes

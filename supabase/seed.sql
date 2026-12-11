@@ -404,10 +404,11 @@ values
   );
 
 -- 6. Exchanges.
---    E1: Aisha -> Maya, accepted, with chat history (the demo loop). Both
---        confirmation timestamps stay null so status is still `accepted`.
---    E2: Sam -> Aisha, proposed. Sam is not a participant in E1 and Maya is not
---        a participant in E2, so each is invisible to the other.
+--    No Aisha -> Maya exchange: the demo creates it live (Aisha proposes,
+--    Maya accepts). Seeding it would block that step, because only one live
+--    exchange may exist per set of four listings.
+--    E2: Sam -> Aisha, proposed, so Aisha's inbox is not empty. Maya is not a
+--        participant, so it is invisible to her.
 insert into public.exchanges (
   id,
   proposer_id,
@@ -424,20 +425,6 @@ insert into public.exchanges (
 )
 values
   (
-    'ddddddd1-0000-4000-8000-000000000001',
-    '11111111-1111-4111-8111-111111111111',
-    '22222222-2222-4222-8222-222222222222',
-    'aaaaaaa1-0000-4000-8000-000000000001', -- Aisha: Python offer
-    'aaaaaaa1-0000-4000-8000-000000000002', -- Aisha: CV feedback request
-    'bbbbbbb2-0000-4000-8000-000000000001', -- Maya: CV feedback offer
-    'bbbbbbb2-0000-4000-8000-000000000002', -- Maya: Python help request
-    'accepted',
-    null,
-    null,
-    now() - interval '2 days',
-    now() - interval '2 days' + interval '25 minutes'
-  ),
-  (
     'ddddddd1-0000-4000-8000-000000000002',
     '33333333-3333-4333-8333-333333333333',
     '11111111-1111-4111-8111-111111111111',
@@ -452,36 +439,8 @@ values
     now() - interval '1 day'
   );
 
--- 7. Chat history for the accepted exchange. A proposed exchange has no chat.
-insert into public.messages (id, exchange_id, sender_id, body, created_at)
-values
-  (
-    'eeeeeee1-0000-4000-8000-000000000001',
-    'ddddddd1-0000-4000-8000-000000000001',
-    '11111111-1111-4111-8111-111111111111',
-    'Hi Maya, thanks for accepting. Wednesdays after 6 work for me. What do you want to cover first?',
-    now() - interval '2 days' + interval '26 minutes'
-  ),
-  (
-    'eeeeeee1-0000-4000-8000-000000000002',
-    'ddddddd1-0000-4000-8000-000000000001',
-    '22222222-2222-4222-8222-222222222222',
-    'Wednesdays are good. I have a survey dataset I need to clean up, so pandas basics would help.',
-    now() - interval '2 days' + interval '31 minutes'
-  ),
-  (
-    'eeeeeee1-0000-4000-8000-000000000003',
-    'ddddddd1-0000-4000-8000-000000000001',
-    '11111111-1111-4111-8111-111111111111',
-    'Easy. Send me the file before we meet and I will look at the columns. Can you review my CV in return?',
-    now() - interval '2 days' + interval '40 minutes'
-  ),
-  (
-    'eeeeeee1-0000-4000-8000-000000000004',
-    'ddddddd1-0000-4000-8000-000000000001',
-    '22222222-2222-4222-8222-222222222222',
-    'Yes, send the CV over too. I will mark it up before Wednesday.',
-    now() - interval '2 days' + interval '44 minutes'
-  );
+-- 7. No chat history: messages need an accepted exchange, and the demo
+--    accepts Aisha and Maya's swap live. Step 1 deletes every demo exchange
+--    and message, so re-running the seed resets the demo.
 
 commit;

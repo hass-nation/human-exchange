@@ -163,7 +163,8 @@ means every check passed; a failure names the broken rule.
 
 Manual check in the browser:
 
-1. Sign in as Aisha and open the accepted exchange with Maya. Note its URL.
+1. Sign in as Aisha, propose the swap with Maya from Matches, then sign in as
+   Maya and accept it. Note the exchange URL.
 2. Sign in as Maya. The same exchange, its four listings and its messages are
    visible.
 3. Sign in as Sam. Sam sees neither the exchange nor its messages, even with the
