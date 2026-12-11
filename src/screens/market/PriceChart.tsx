@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Candle } from '../../lib/marketHistory'
 import { fmtIndex, movingAverage } from '../../lib/marketHistory'
+import type { Band } from '../../lib/marketStats'
 
 export type ChartType = 'candles' | 'line'
 
@@ -38,12 +39,21 @@ export default function PriceChart({
   showAverage,
   showVolume,
   label,
+  band,
+  compare,
+  alerts = [],
 }: {
   data: Candle[]
   type: ChartType
   showAverage: boolean
   showVolume: boolean
   label: string
+  /** Indicator bands, one per day (null before enough days). */
+  band?: (Band | null)[]
+  /** Another skill's closes, already rebased to start where this one starts. */
+  compare?: { symbol: string; values: number[] }
+  /** Alert levels drawn as dashed lines. */
+  alerts?: { level: number; fired: boolean }[]
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800)
@@ -69,8 +79,10 @@ export default function PriceChart({
   // Price scale: always include 1.00 (balanced) so the reference line shows.
   const values = data.flatMap((c) => (type === 'candles' ? [c.high, c.low] : [c.close]))
   const maVals = showAverage ? (ma.filter((v) => v !== null) as number[]) : []
-  let lo = Math.min(1, ...values, ...maVals)
-  let hi = Math.max(1, ...values, ...maVals)
+  const bandVals = band ? band.flatMap((b) => (b ? [b.upper, b.lower] : [])) : []
+  const extra = [...maVals, ...bandVals, ...(compare?.values ?? []), ...alerts.map((a) => a.level)]
+  let lo = Math.min(1, ...values, ...extra)
+  let hi = Math.max(1, ...values, ...extra)
   const padV = (hi - lo || 1) * 0.08
   lo = Math.max(0, lo - padV)
   hi += padV
@@ -136,6 +148,17 @@ export default function PriceChart({
           Vol <b>{c.volume}</b> <span className="hint">({c.newWants} new {c.newWants === 1 ? 'want' : 'wants'}, {c.newOffers}{' '}
             {c.newOffers === 1 ? 'offer' : 'offers'})</span>
         </span>
+        {band?.[at] && (
+          <span className="pchart-band-key">
+            <i aria-hidden="true" /> Bands <b>{fmtIndex(band[at]!.lower)}</b>–<b>{fmtIndex(band[at]!.upper)}</b>
+          </span>
+        )}
+        {compare && compare.values[at] !== undefined && (
+          <span className="pchart-cmp-key">
+            <i aria-hidden="true" /> {compare.symbol} <b>{fmtIndex(compare.values[at])}</b>{' '}
+            <span className="hint">rebased</span>
+          </span>
+        )}
         {showAverage && ma[at] !== null && (
           <span className="pchart-ma-key">
             <i aria-hidden="true" /> 7-day avg <b>{fmtIndex(ma[at]!)}</b>
@@ -184,6 +207,35 @@ export default function PriceChart({
           1.00 balanced
         </text>
 
+        {/* bands */}
+        {band && (
+          <>
+            <path
+              className="pc-band-fill"
+              d={
+                linePath(band.map((b) => (b ? b.upper : null))) +
+                band
+                  .map((b, i) => (b ? `L${cx(i).toFixed(1)},${py(b.lower).toFixed(1)}` : ''))
+                  .reverse()
+                  .join('') +
+                'Z'
+              }
+            />
+            <path className="pc-band" d={linePath(band.map((b) => (b ? b.upper : null)))} />
+            <path className="pc-band" d={linePath(band.map((b) => (b ? b.lower : null)))} />
+          </>
+        )}
+
+        {/* alerts */}
+        {alerts.map((a) => (
+          <g key={a.level} className={a.fired ? 'pc-alert fired' : 'pc-alert'}>
+            <line x1={0} x2={plotW} y1={py(a.level)} y2={py(a.level)} />
+            <text x={plotW - 6} y={py(a.level) - 5} textAnchor="end">
+              {a.fired ? '✓' : '🔔'} {fmtIndex(a.level)}
+            </text>
+          </g>
+        ))}
+
         {/* price */}
         {type === 'candles' ? (
           data.map((d, i) => {
@@ -211,6 +263,7 @@ export default function PriceChart({
           </>
         )}
         {showAverage && <path className="pc-ma" d={linePath(ma)} />}
+        {compare && <path className="pc-cmp" d={linePath(compare.values)} />}
 
         {/* volume */}
         {showVolume &&

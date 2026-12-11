@@ -23,7 +23,9 @@ import {
 import { sampleMarket } from '../lib/sampleMarket'
 import type { RangeId } from '../lib/marketHistory'
 import { fmtIndex, RANGES } from '../lib/marketHistory'
-import { Heatmap, MARKET_INDEX, Terminal, useQuotes } from './market/Terminal'
+import type { Alert } from '../lib/marketStats'
+import { checkAlerts, loadAlerts, makeAlert, movers, saveAlerts } from '../lib/marketStats'
+import { Heatmap, MARKET_INDEX, MoversPanel, Terminal, useQuotes } from './market/Terminal'
 import { useMe } from '../lib/session'
 import type { Listing, Profile } from '../lib/types'
 import { categoryKey, DELIVERY_LABELS, slotsText } from '../lib/types'
@@ -115,11 +117,40 @@ function MarketView({
   const [watch, setWatch] = useState(() => loadWatchlist(me))
   const [selected, setSelected] = useState<string | null>(null)
   const [range, setRange] = useState<RangeId>('30d')
-  const [tab, setTab] = useState<'screener' | 'heatmap' | 'book' | 'tape'>('screener')
+  const [tab, setTab] = useState<'screener' | 'movers' | 'heatmap' | 'book' | 'tape'>('screener')
+  const [alerts, setAlerts] = useState<Alert[]>(() => loadAlerts(me))
+  const [fired, setFired] = useState<Alert[]>([])
   const detailRef = useRef<HTMLElement>(null)
   const termRef = useRef<HTMLDivElement>(null)
   const quotes = useQuotes(listings, tickers, range)
   const quoteBy = new Map(quotes.map((q) => [q.key, q]))
+  const move = useMemo(() => movers(quotes.filter((q) => q.key !== MARKET_INDEX.key)), [quotes])
+  const rangeLabel = RANGES.find((r) => r.id === range)!.label
+
+  // Check alerts against today's index whenever the listings change.
+  const alertsRef = useRef(alerts)
+  useEffect(() => {
+    alertsRef.current = alerts
+  }, [alerts])
+  useEffect(() => {
+    const r = checkAlerts(alertsRef.current, new Map(quotes.map((q) => [q.key, q.change.last])))
+    if (!r.fired.length) return
+    alertsRef.current = r.alerts
+    setAlerts(r.alerts)
+    saveAlerts(me, r.alerts)
+    setFired((f) => [...f, ...r.fired])
+  }, [quotes, me])
+
+  function addAlert(q: { key: string; symbol: string; label: string; change: { last: number } }, level: number) {
+    const next = [...alerts.filter((a) => !(a.key === q.key && a.level === level)), makeAlert(q, level, q.change.last)]
+    setAlerts(next)
+    saveAlerts(me, next)
+  }
+  function removeAlert(id: string) {
+    const next = alerts.filter((a) => a.id !== id)
+    setAlerts(next)
+    saveAlerts(me, next)
+  }
 
   const shown = sortTickers(tickers, sort).filter((t) =>
     view === 'all' ? true : view === 'watch' ? watch.has(t.category) : t.signal === view,
@@ -210,6 +241,11 @@ function MarketView({
           onRange={setRange}
           watch={watch}
           onToggleWatch={toggleWatch}
+          alerts={alerts}
+          onAddAlert={addAlert}
+          onRemoveAlert={removeAlert}
+          fired={fired}
+          onDismissFired={() => setFired([])}
         />
       </div>
 
@@ -218,6 +254,7 @@ function MarketView({
           {(
             [
               ['screener', 'Screener'],
+              ['movers', 'Top movers'],
               ['heatmap', 'Heatmap'],
               ['book', `Order book${activeTicker ? ` · ${activeTicker.symbol}` : ''}`],
               ['tape', 'Latest listings'],
@@ -235,6 +272,19 @@ function MarketView({
             </button>
           ))}
         </div>
+        {tab === 'movers' && (
+          <div role="tabpanel" aria-labelledby="tab-movers" className="tab-body">
+            <MoversPanel
+              quotes={quotes}
+              rangeLabel={rangeLabel}
+              onPick={(k) => open(k)}
+              gainers={move.gainers}
+              losers={move.losers}
+              active={move.active}
+              breadth={move.breadth}
+            />
+          </div>
+        )}
         {tab === 'screener' && (
         <div className="market-board" role="tabpanel" aria-labelledby="tab-screener">
           <div className="board-bar">
