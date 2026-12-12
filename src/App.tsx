@@ -26,13 +26,15 @@ export default function App() {
       ) : (
         <Frame nav={<GuestNav signIn={false} />}>
           <Routes>
+            <Route path="/" element={<GuestDemoScreen signInAvailable={false} />} />
             <Route path="/setup" element={<NotConfigured />} />
             <Route
-              path="*"
+              path="/market"
               element={
                 <SampleMarketScreen note="Sign-in isn't connected on this deployment yet, so this is the sample market with fictional students." />
               }
             />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Frame>
       )}
@@ -42,13 +44,14 @@ export default function App() {
 
 export function Brand() {
   return (
-    <Link className="brand" to="/" aria-label="Human Exchange home">
+    <Link className="brand" to="/">
       <span className="brand-mark" aria-hidden="true">
         h
       </span>
       <span>
         human<span className="brand-light">exchange</span>
       </span>
+      <span className="sr-only"> home</span>
     </Link>
   )
 }
@@ -70,12 +73,10 @@ function Frame({ children, nav }: { children: React.ReactNode; nav?: React.React
 function GuestNav({ signIn = true }: { signIn?: boolean }) {
   return (
     <nav className="main-nav" aria-label="Main navigation">
-      {signIn && (
-        <NavLink to="/" end className="nav-link">
-          Tour
-        </NavLink>
-      )}
-      <NavLink to={signIn ? '/market' : '/'} end className="nav-link">
+      <NavLink to="/" end className="nav-link">
+        Tour
+      </NavLink>
+      <NavLink to="/market" end className="nav-link">
         Market
       </NavLink>
       {signIn && (
@@ -157,10 +158,11 @@ function SignedIn() {
           {nav('/progress', 'Progress')}
         </nav>
         <div className="account-chip">
-          <Link to="/profile" className="account-link" aria-label="Your profile">
+          <Link to="/profile" className="account-link">
             <Avatar name={profile!.displayName} size="small" />
             <span>{profile!.displayName}</span>
             <XpChip stats={xp.get(profile!.id)} compact />
+            <span className="sr-only">, your profile</span>
           </Link>
           <button className="text-button" onClick={() => void signOut()}>
             Sign out

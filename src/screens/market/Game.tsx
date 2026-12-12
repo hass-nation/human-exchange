@@ -8,6 +8,7 @@ import type { ForecastRecord, ForecastRound, ForecastSeries, Goal } from '../../
 import { FORECAST_AHEAD, FORECAST_SHOWN, loadRecord, makeRound, saveRecord, scoreCall } from '../../lib/game'
 import { change, fmtChange, fmtIndex } from '../../lib/marketHistory'
 import PriceChart from './PriceChart'
+import { isConfigured } from '../../lib/supabase'
 
 export function ForecastGame({
   pool,
@@ -169,8 +170,8 @@ export function CommunityGoals({ goals, sample }: { goals: Goal[]; sample?: bool
               </div>
               <p className="hint">{g.detail}</p>
               {g.to && g.action && !reached && (
-                <Link className="text-button" to={sample ? '/signin' : g.to}>
-                  {sample ? 'Sign in to help →' : `${g.action} →`}
+                <Link className="text-button" to={sample ? (isConfigured ? '/signin' : '/') : g.to}>
+                  {sample ? (isConfigured ? 'Sign in to help →' : 'See how swaps work →') : `${g.action} →`}
                 </Link>
               )}
             </li>

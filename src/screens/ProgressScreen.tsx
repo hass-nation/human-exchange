@@ -166,8 +166,11 @@ export default function ProgressScreen() {
                 <strong>{b.name}</strong>
                 <small>{b.how}</small>
                 {b.progress && !b.earned && (
-                  <span className="badge-progress" aria-label={`${b.progress[0]} of ${b.progress[1]}`}>
+                  <span className="badge-progress">
                     <i style={{ width: `${(b.progress[0] / b.progress[1]) * 100}%` }} />
+                    <span className="sr-only">
+                      {b.progress[0]} of {b.progress[1]}
+                    </span>
                   </span>
                 )}
                 <span className="sr-only">{b.earned ? 'Earned.' : 'Not earned yet.'}</span>
