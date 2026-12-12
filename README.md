@@ -113,6 +113,10 @@ Use camelCase in TypeScript and map to the snake_case database columns in the da
 
 **Game layer:** students earn **XP and levels** (Newcomer → Legend) from activity the server can count: 100 per completed swap, 50 per new skill area taught, 25 per swap in progress, 10 per open listing (up to 6) and 20 for a complete profile. XP is public: a level chip shows next to names on Discover, Matches, the swap page and the top bar. It can't be spent or traded, so it is a record, not the credits ruled out below. Counts come from `supabase/migrations/0004_xp.sql` (`xp_stats`, `community_stats`), which return totals only; without that migration the Progress page falls back to the student's own numbers and the chips are hidden. A **Progress** page shows the level, an XP breakdown, quests that follow the demo flow, and 12 private badges. The Market adds **community goals** (e.g. "Balance CODE: 2 / 8 teachers", listings and swaps this week) and a **forecast game**: call whether a skill's demand went higher or lower over the next 7 days using real history, with a practice mode on the sample market when there isn't enough history yet. Forecasts and badges stay in the browser and never earn XP. Logic in `src/lib/game.ts`, tested in `src/lib/game.test.ts`.
 
+**Signed-out home:** a guided five-step tour (Discover → Match → Agree → Chat → Done) with fictional students. Proposing to someone who isn't a two-way fit explains why; Maya accepts, chats back and confirms, and the tour ends with the XP and badge a first swap earns. Nothing is saved. With no Supabase project connected (the current live site) the home page is this tour and the Market shows the sample market; sign-in links point back to the tour.
+
+**Checks:** every pull request runs lint, unit tests, the type check and build, then `e2e/smoke.mjs`: a Playwright walk through the tour and every Market tab on desktop and phone, failing on console errors, sideways scrolling, or serious axe accessibility issues (WCAG 2.1 AA). Run it locally with `npm run build`, `npx vite preview --port 4180` and `npm run e2e`.
+
 ## Local setup (frontend)
 
 ```bash
