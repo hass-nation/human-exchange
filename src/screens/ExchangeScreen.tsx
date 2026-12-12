@@ -28,6 +28,7 @@ import {
 } from '../lib/data'
 import { useLive } from '../lib/live'
 import { useMe } from '../lib/session'
+import { useXp, XpChip } from '../lib/xp'
 import { confirmations, sidesFor } from '../lib/suggestions'
 import type { Exchange, Listing, Message } from '../lib/types'
 import { exchangeListingIds, LIMITS } from '../lib/types'
@@ -53,6 +54,8 @@ export default function ExchangeScreen() {
         ?.displayName ?? 'your partner')
     : ''
   useTitle(data ? `Swap with ${partnerName}` : 'Exchange')
+  const partnerId = data ? (data.exchange.proposerId === userId ? data.exchange.recipientId : data.exchange.proposerId) : ''
+  const xp = useXp(partnerId ? [partnerId] : [])
 
   if (loading) return <Spinner />
   if (error) return <ErrorBox message={error} onRetry={reload} />
@@ -89,7 +92,9 @@ export default function ExchangeScreen() {
         <Avatar name={name} size="large" />
         <div>
           <p className="eyebrow">{iProposed ? 'You proposed this swap' : `${name} proposed this swap`}</p>
-          <h2>Swap with {name}</h2>
+          <h2>
+            Swap with {name} <XpChip stats={xp.get(partnerId)} />
+          </h2>
         </div>
         <StatusBadge status={ex.status} />
       </div>

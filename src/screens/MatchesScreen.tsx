@@ -4,6 +4,7 @@ import { Avatar, Empty, ErrorBox, SectionHeading, Spinner, StatusBadge, useLoad,
 import { findReciprocalMatches, type SkillListing } from '../domain/matching'
 import { listBoard, listMyExchanges, propose } from '../lib/data'
 import { useLive } from '../lib/live'
+import { useXp, XpChip } from '../lib/xp'
 import { useMe } from '../lib/session'
 import { humanizeReason, suggestionsFor, type Suggestion } from '../lib/suggestions'
 import type { Profile } from '../lib/types'
@@ -151,12 +152,16 @@ function MatchCard({
 
   const waitingOnMe = s.existing?.status === 'proposed' && s.existing.recipientId === me
 
+  const xp = useXp([s.partnerId])
+
   return (
     <article className="match-card">
       <div className="match-person">
         <Avatar name={name} size="large" />
         <div>
-          <h3>{name}</h3>
+          <h3>
+            {name} <XpChip stats={xp.get(s.partnerId)} />
+          </h3>
           <p>
             {partner?.campusLabel ?? 'Campus details private'} ·{' '}
             {partner?.remotePreference === 'either' || !partner

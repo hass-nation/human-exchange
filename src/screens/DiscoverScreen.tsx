@@ -16,6 +16,7 @@ import { findReciprocalMatches } from '../domain/matching'
 import { listBoard, listMyExchanges } from '../lib/data'
 import { useLive } from '../lib/live'
 import { useMe } from '../lib/session'
+import { useXp, XpChip } from '../lib/xp'
 import { suggestionsFor } from '../lib/suggestions'
 import type { DeliveryMode, ListingKind } from '../lib/types'
 import { CATEGORIES, DELIVERY_LABELS, categoryKey, categoryLabel } from '../lib/types'
@@ -71,6 +72,8 @@ export default function DiscoverScreen() {
     },
   ]
   const remaining = steps?.filter((s) => !s.done).length ?? 0
+
+  const xp = useXp(board.map((l) => l.ownerId))
 
   return (
     <>
@@ -213,7 +216,9 @@ export default function DiscoverScreen() {
                   <div className="person">
                     <Avatar name={name} />
                     <span>
-                      <strong>{name}</strong>
+                      <strong>
+                        {name} <XpChip stats={xp.get(l.ownerId)} compact />
+                      </strong>
                       <small>{owner?.campusLabel ?? 'Campus details private'}</small>
                     </span>
                   </div>

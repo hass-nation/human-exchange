@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Avatar, ErrorBox, KindBadge, Skeleton, Tags, useLoad, useTitle } from '../components/ui'
-import { listBoard } from '../lib/data'
+import { getCommunityStats, listBoard } from '../lib/data'
+import type { CommunityStats } from '../lib/game'
+import { communityGoals } from '../lib/game'
 import { useLive } from '../lib/live'
 import type { Signal, SortKey, Ticker } from '../lib/market'
 import {
@@ -22,9 +24,10 @@ import {
 } from '../lib/market'
 import { sampleMarket } from '../lib/sampleMarket'
 import type { RangeId } from '../lib/marketHistory'
-import { fmtIndex, RANGES } from '../lib/marketHistory'
+import { candles, fmtIndex, RANGES } from '../lib/marketHistory'
 import type { Alert } from '../lib/marketStats'
 import { checkAlerts, loadAlerts, makeAlert, movers, saveAlerts } from '../lib/marketStats'
+import { CommunityGoals, ForecastGame } from './market/Game'
 import { Heatmap, MARKET_INDEX, MoversPanel, Terminal, useQuotes } from './market/Terminal'
 import { useMe } from '../lib/session'
 import type { Listing, Profile } from '../lib/types'
@@ -41,6 +44,7 @@ export default function MarketScreen() {
   const { userId } = useMe()
   const { version } = useLive()
   const { data, error, loading, reload } = useLoad(listBoard, [])
+  const community = useLoad(() => getCommunityStats().catch(() => null), [version])
   const [updatedAt, setUpdatedAt] = useState(() => Date.now())
 
   useEffect(() => {
@@ -65,6 +69,7 @@ export default function MarketScreen() {
       me={userId}
       updatedAt={updatedAt}
       onRefresh={() => void reload()}
+      community={community.data ?? null}
     />
   )
 }
@@ -100,6 +105,7 @@ function MarketView({
   note,
   updatedAt,
   onRefresh,
+  community = null,
 }: {
   listings: Listing[]
   profiles: Map<string, Profile>
@@ -108,6 +114,7 @@ function MarketView({
   note?: string
   updatedAt?: number
   onRefresh?: () => void
+  community?: CommunityStats | null
 }) {
   const now = useNow(15_000)
   const tickers = useMemo(() => buildTickers(listings), [listings])
@@ -117,7 +124,24 @@ function MarketView({
   const [watch, setWatch] = useState(() => loadWatchlist(me))
   const [selected, setSelected] = useState<string | null>(null)
   const [range, setRange] = useState<RangeId>('30d')
-  const [tab, setTab] = useState<'screener' | 'movers' | 'heatmap' | 'book' | 'tape'>('screener')
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<'screener' | 'movers' | 'forecast' | 'heatmap' | 'book' | 'tape'>(() =>
+    params.get('tab') === 'forecast' ? 'forecast' : 'screener',
+  )
+  const tabsRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (params.get('tab') === 'forecast') tabsRef.current?.scrollIntoView({ block: 'start' })
+  }, [params])
+  const forecastPool = useMemo(() => {
+    const now = Date.now()
+    return tickers
+      .filter((t) => t.signal !== 'quiet')
+      .map((t) => ({ key: t.category, symbol: t.symbol, label: t.label, series: candles(listings, t.category, 'all', now) }))
+  }, [tickers, listings])
+  const goals = useMemo(
+    () => communityGoals(tickers, summary.newThisWeek, tickers.reduce((n, t) => n + t.lastWeek, 0), community),
+    [tickers, summary.newThisWeek, community],
+  )
   const [alerts, setAlerts] = useState<Alert[]>(() => loadAlerts(me))
   const [fired, setFired] = useState<Alert[]>([])
   const detailRef = useRef<HTMLElement>(null)
@@ -230,6 +254,8 @@ function MarketView({
         />
       </div>
 
+      <CommunityGoals goals={goals} sample={sample} />
+
       {!sample && me && <Portfolio me={me} listings={listings} tickers={tickers} onPick={open} />}
 
       <div ref={termRef} className="term-anchor">
@@ -249,12 +275,13 @@ function MarketView({
         />
       </div>
 
-      <section className="panel market-tabs">
+      <section className="panel market-tabs" ref={tabsRef}>
         <div className="tab-bar" role="tablist" aria-label="Market views">
           {(
             [
               ['screener', 'Screener'],
               ['movers', 'Top movers'],
+              ['forecast', 'Forecast game'],
               ['heatmap', 'Heatmap'],
               ['book', `Order book${activeTicker ? ` · ${activeTicker.symbol}` : ''}`],
               ['tape', 'Latest listings'],
@@ -272,6 +299,20 @@ function MarketView({
             </button>
           ))}
         </div>
+        {tab === 'forecast' && (
+          <div role="tabpanel" aria-labelledby="tab-forecast" className="tab-body">
+            <ForecastGame
+              pool={forecastPool}
+              me={me}
+              practicePool={() => {
+                const sample = sampleMarket().listings
+                return buildTickers(sample)
+                  .filter((t) => t.signal !== 'quiet')
+                  .map((t) => ({ key: t.category, symbol: t.symbol, label: t.label, series: candles(sample, t.category, 'all') }))
+              }}
+            />
+          </div>
+        )}
         {tab === 'movers' && (
           <div role="tabpanel" aria-labelledby="tab-movers" className="tab-body">
             <MoversPanel

@@ -42,6 +42,8 @@ export default function PriceChart({
   band,
   compare,
   alerts = [],
+  shadeFrom,
+  shadeLabel,
 }: {
   data: Candle[]
   type: ChartType
@@ -54,6 +56,9 @@ export default function PriceChart({
   compare?: { symbol: string; values: number[] }
   /** Alert levels drawn as dashed lines. */
   alerts?: { level: number; fired: boolean }[]
+  /** Shade the days from this index on (the forecast game's reveal). */
+  shadeFrom?: number
+  shadeLabel?: string
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800)
@@ -199,6 +204,17 @@ export default function PriceChart({
               )}
             </g>
           ) : null,
+        )}
+
+        {shadeFrom !== undefined && shadeFrom < n && (
+          <g className="pc-shade">
+            <rect x={step * shadeFrom} y={PAD_TOP} width={plotW - step * shadeFrom} height={H - X_AXIS_H - PAD_TOP} />
+            {shadeLabel && (
+              <text x={step * shadeFrom + 6} y={PAD_TOP + 14}>
+                {shadeLabel}
+              </text>
+            )}
+          </g>
         )}
 
         {/* balanced reference */}
